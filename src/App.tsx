@@ -4,36 +4,42 @@ import {
   ArrowRight,
   BarChart3,
   BookOpen,
+  Calculator,
   Calendar,
   Database,
   Download,
-  FileSpreadsheet,
   FileText,
   Image as ImageIcon,
   Menu,
   Plus,
-  RotateCcw,
   Shield,
-  Upload,
   X,
 } from 'lucide-react';
 import { ChartsSection } from './components/ChartsSection';
 import { ConfirmModal, NoteModal } from './components/ConfirmModal';
+import { DataManagementSection } from './components/DataManagementSection';
 import { ImportModal } from './components/ImportModal';
 import { JournalSection } from './components/JournalSection';
 import { MonthlyCalendarRecap } from './components/MonthlyCalendarRecap';
 import { RiskBanner } from './components/RiskBanner';
 import { SettingsModal } from './components/SettingsModal';
 import { StopAlertModal } from './components/StopAlertModal';
+import { TaxReportSection } from './components/TaxReportSection';
 import { TradeModal } from './components/TradeModal';
 import type {
   AppState,
   JournalFilters,
   PeriodType,
   RiskSettings,
+  TaxProfile,
   TradeEntry,
 } from './types/trading';
 import { playStopAlertBeep } from './utils/soundAlert';
+import {
+  DEFAULT_TAX_PROFILE,
+  TAX_PROFILE_STORAGE_KEY,
+  calculateAnnualTaxReport,
+} from './utils/taxLogic';
 import {
   DEFAULT_SETTINGS,
   STORAGE_KEY,
@@ -54,6 +60,8 @@ import {
   toLocalDateStr,
   toLocalMonthStr,
 } from './utils/tradingLogic';
+
+type AppView = 'overview' | 'calendar' | 'journal' | 'data' | 'tax';
 
 interface ToastItem {
   id: string;
@@ -103,8 +111,28 @@ function loadInitialState(): AppState {
   }
 }
 
+function loadInitialTaxProfile(): TaxProfile {
+  try {
+    const raw = localStorage.getItem(TAX_PROFILE_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_TAX_PROFILE };
+    const parsed = JSON.parse(raw);
+    return {
+      ptkpCode: parsed.ptkpCode || DEFAULT_TAX_PROFILE.ptkpCode,
+      otherNetIncomeAnnual: Math.max(0, Number(parsed.otherNetIncomeAnnual) || 0),
+      taxCreditPaid: Math.max(0, Number(parsed.taxCreditPaid) || 0),
+    };
+  } catch {
+    return { ...DEFAULT_TAX_PROFILE };
+  }
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadInitialState());
+  const [activeView, setActiveView] = useState<AppView>('overview');
+  const [taxYear, setTaxYear] = useState<number>(() => new Date().getFullYear());
+  const [taxProfile, setTaxProfile] = useState<TaxProfile>(() =>
+    loadInitialTaxProfile(),
+  );
   const [period, setPeriod] = useState<PeriodType>('monthly');
   const [anchorMonth, setAnchorMonth] = useState<string>(() =>
     toLocalMonthStr(new Date()),
@@ -148,8 +176,25 @@ export default function App() {
     }
   }, [state]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(TAX_PROFILE_STORAGE_KEY, JSON.stringify(taxProfile));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [taxProfile]);
+
   const currentMonth = toLocalMonthStr(new Date());
-  const risk = evaluateMonthlyRisk(state.trades, state.settings, currentMonth);
+  const currentMonthRisk = evaluateMonthlyRisk(
+    state.trades,
+    state.settings,
+    currentMonth,
+  );
+  const bannerRisk = evaluateMonthlyRisk(
+    state.trades,
+    state.settings,
+    anchorMonth,
+  );
   const range = getPeriodRange(period, anchorMonth, customStart, customEnd);
   const periodTrades = filterTradesByPeriod(state.trades, range);
   const metrics = computeMetrics(periodTrades);
@@ -174,10 +219,10 @@ export default function App() {
   useEffect(() => {
     if (initialBootCheckedRef.current) return;
     initialBootCheckedRef.current = true;
-    if (risk.status === 'EXCEEDED') {
+    if (currentMonthRisk.status === 'EXCEEDED') {
       setStopAlertOpen(true);
     }
-  }, [risk.status]);
+  }, [currentMonthRisk.status]);
 
   const checkRiskAfterMutation = (nextTrades: TradeEntry[], nextSettings: RiskSettings) => {
     const nextRisk = evaluateMonthlyRisk(nextTrades, nextSettings, currentMonth);
@@ -230,18 +275,36 @@ export default function App() {
 
   const handleExportPDF = async () => {
     try {
+      if (activeView === 'tax') {
+        const { exportTaxReportPDF } = await import('./utils/pdfExport');
+        const report = calculateAnnualTaxReport(state.trades, taxYear, taxProfile);
+        const fileName = exportTaxReportPDF(report);
+        addToast(`Laporan Pajak PDF (${fileName}) berhasil diekspor.`, 'success');
+        return;
+      }
       const { exportTradingRecapPDF } = await import('./utils/pdfExport');
       const fileName = exportTradingRecapPDF({
         range,
         trades: periodTrades,
         metrics,
-        risk,
+        risk: period === 'monthly' ? bannerRisk : currentMonthRisk,
         equityCanvas: equityCanvasRef.current,
         barCanvas: barCanvasRef.current,
       });
       addToast(`Laporan PDF (${fileName}) berhasil diekspor.`, 'success');
     } catch {
       addToast('Gagal mengekspor PDF otomatis. Silakan coba lagi.', 'error');
+    }
+  };
+
+  const handleExportTaxPDF = async () => {
+    try {
+      const { exportTaxReportPDF } = await import('./utils/pdfExport');
+      const report = calculateAnnualTaxReport(state.trades, taxYear, taxProfile);
+      const fileName = exportTaxReportPDF(report);
+      addToast(`Laporan Pajak PDF (${fileName}) berhasil diekspor.`, 'success');
+    } catch {
+      addToast('Gagal mengekspor Laporan Pajak PDF. Silakan coba lagi.', 'error');
     }
   };
 
@@ -341,11 +404,26 @@ export default function App() {
     setCustomEnd(toLocalDateStr(now));
   };
 
-  const scrollToSection = (id: string) => {
+  const switchView = (view: AppView) => {
     setMobileNavOpen(false);
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setActiveView(view);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const navItems: Array<{
+    id: AppView;
+    label: string;
+    icon: typeof BarChart3;
+  }> = [
+    { id: 'overview', label: 'Ringkasan & Grafik', icon: BarChart3 },
+    { id: 'calendar', label: 'Kalender Bulanan', icon: Calendar },
+    { id: 'journal', label: 'Jurnal Log XAUUSD', icon: BookOpen },
+    { id: 'data', label: 'Import & Export Data', icon: Database },
+    { id: 'tax', label: 'Hitung & Laporan Pajak', icon: Calculator },
+  ];
+
+  const activeViewLabel =
+    navItems.find((item) => item.id === activeView)?.label || 'Ringkasan & Grafik';
 
   const roiPercent =
     state.settings.initialCapital > 0
@@ -418,46 +496,33 @@ export default function App() {
         </div>
 
         <nav aria-label="Navigasi Utama" className="flex-1 space-y-1 px-3 py-4">
-          <button
-            type="button"
-            onClick={() => scrollToSection('overview-section')}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-slate-100 hover:bg-slate-800/70 transition-colors cursor-pointer"
-          >
-            <BarChart3 className="h-4 w-4 text-amber-400" />
-            Ringkasan &amp; Grafik
-          </button>
-
-          <button
-            type="button"
-            onClick={() => scrollToSection('calendar-section')}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 transition-colors cursor-pointer"
-          >
-            <Calendar className="h-4 w-4 text-slate-400" />
-            Kalender Bulanan
-          </button>
-
-          <button
-            type="button"
-            onClick={() => scrollToSection('journal-section')}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 transition-colors cursor-pointer"
-          >
-            <BookOpen className="h-4 w-4 text-slate-400" />
-            Jurnal Log XAUUSD
-          </button>
-
-          <button
-            type="button"
-            onClick={() => scrollToSection('data-section')}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 transition-colors cursor-pointer"
-          >
-            <Database className="h-4 w-4 text-slate-400" />
-            Import &amp; Export Data
-          </button>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => switchView(item.id)}
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-slate-800/90 text-slate-50 border border-slate-700/80'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-slate-100 border border-transparent'
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 ${isActive ? 'text-amber-400' : 'text-slate-400'}`}
+                />
+                {item.label}
+              </button>
+            );
+          })}
 
           <button
             type="button"
             onClick={() => setSettingsModalOpen(true)}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 transition-colors cursor-pointer"
+            className="flex w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-left text-sm font-semibold text-slate-300 hover:bg-slate-800/60 hover:text-slate-100 transition-colors cursor-pointer"
           >
             <Shield className="h-4 w-4 text-slate-400" />
             Atur Batas Loss
@@ -519,46 +584,36 @@ export default function App() {
                   <X className="h-5 w-5" />
                 </button>
               </div>
-              <nav className="mt-4 space-y-1">
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('overview-section')}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800"
-                >
-                  <BarChart3 className="h-4 w-4 text-amber-400" />
-                  Ringkasan &amp; Grafik
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('calendar-section')}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800"
-                >
-                  <Calendar className="h-4 w-4 text-slate-400" />
-                  Kalender Bulanan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('journal-section')}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800"
-                >
-                  <BookOpen className="h-4 w-4 text-slate-400" />
-                  Jurnal Log XAUUSD
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('data-section')}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800"
-                >
-                  <Database className="h-4 w-4 text-slate-400" />
-                  Import &amp; Export Data
-                </button>
+              <nav aria-label="Navigasi Seluler" className="mt-4 space-y-1">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => switchView(item.id)}
+                      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-slate-800/90 text-slate-50 border border-slate-700/80'
+                          : 'text-slate-200 hover:bg-slate-800/60 border border-transparent'
+                      }`}
+                    >
+                      <Icon
+                        className={`h-4 w-4 ${isActive ? 'text-amber-400' : 'text-slate-400'}`}
+                      />
+                      {item.label}
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
                   onClick={() => {
                     setMobileNavOpen(false);
                     setSettingsModalOpen(true);
                   }}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800"
+                  className="flex w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-left text-sm font-semibold text-slate-200 hover:bg-slate-800/60 cursor-pointer"
                 >
                   <Shield className="h-4 w-4 text-slate-400" />
                   Atur Batas Loss
@@ -602,7 +657,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Buka menu navigasi"
-              className="lg:hidden rounded-lg border border-slate-800 bg-[#111827] p-2 text-slate-300 hover:text-white"
+              className="lg:hidden rounded-lg border border-slate-800 bg-[#111827] p-2 text-slate-300 hover:text-white cursor-pointer"
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -610,22 +665,24 @@ export default function App() {
               <span className="font-bold text-slate-100 whitespace-nowrap">
                 XAUUSD · IDR
               </span>
-              <span aria-hidden="true" className="hidden sm:inline">/</span>
-              <span className="hidden sm:inline truncate">
-                Rekap Bulanan, Custom &amp; Semua Waktu
+              <span aria-hidden="true">/</span>
+              <span data-testid="active-view-title" className="truncate font-medium text-slate-300">
+                {activeViewLabel}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleExportImage}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#111827] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-500/60 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
-              Ekspor Gambar
-            </button>
+            {(activeView === 'overview' || activeView === 'calendar') && (
+              <button
+                type="button"
+                onClick={handleExportImage}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#111827] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-500/60 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+                Ekspor Gambar
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportPDF}
@@ -649,10 +706,26 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-[1280px] space-y-5 p-4 sm:p-6">
-          {/* 1. Main Page Monthly Loss Guard Banner */}
-          <div id="overview-section" className="scroll-mt-20 space-y-4">
+          {activeView === 'tax' && (
+            <TaxReportSection
+              trades={state.trades}
+              taxYear={taxYear}
+              taxProfile={taxProfile}
+              onChangeTaxYear={setTaxYear}
+              onChangeTaxProfile={setTaxProfile}
+              onBackToDashboard={() => switchView('overview')}
+              onExportTaxPDF={handleExportTaxPDF}
+            />
+          )}
+
+          {activeView === 'overview' && (
+            <>
+              {/* 1. Main Page Monthly Loss Guard Banner */}
+              <div id="overview-section" className="scroll-mt-20 space-y-4">
             <RiskBanner
-              risk={risk}
+              risk={bannerRisk}
+              recapNetPnL={metrics.totalPnL}
+              recapLabel={range.label}
               onOpenSettings={() => setSettingsModalOpen(true)}
             />
 
@@ -907,33 +980,6 @@ export default function App() {
             </div>
           </section>
 
-          {/* 3B. Monthly Calendar Recap Grid */}
-          <MonthlyCalendarRecap
-            trades={state.trades}
-            monthStr={anchorMonth}
-            onChangeMonth={(nextMonth) => {
-              setAnchorMonth(nextMonth);
-            }}
-            onOpenDayRecap={(date) => {
-              setPeriod('custom');
-              setCustomStart(date);
-              setCustomEnd(date);
-              setAnchorMonth(date.slice(0, 7));
-              scrollToSection('overview-section');
-            }}
-            onAddTradeForDate={(date) => {
-              setEditingTrade(null);
-              setCustomTradeDate(date);
-              setTradeModalOpen(true);
-            }}
-            onEditTrade={(trade) => {
-              setEditingTrade(trade);
-              setCustomTradeDate(null);
-              setTradeModalOpen(true);
-            }}
-            onExportImage={handleExportImage}
-          />
-
           {/* 4. Interactive Charts & Breakdown */}
           <ChartsSection
             allTrades={state.trades}
@@ -950,100 +996,187 @@ export default function App() {
             breakdownColName={breakdown.colName}
             breakdownRows={breakdown.rows}
           />
+            </>
+          )}
 
-          {/* 5. Trading Journal Log */}
-          <JournalSection
-            allTrades={state.trades}
-            periodTrades={periodTrades}
-            filters={filters}
-            onChangeFilters={setFilters}
-            onAddTrade={() => {
-              setEditingTrade(null);
-              setTradeModalOpen(true);
-            }}
-            onEditTrade={(trade) => {
-              setEditingTrade(trade);
-              setTradeModalOpen(true);
-            }}
-            onDeleteTrade={(trade) =>
-              setConfirmAction({ kind: 'delete-trade', trade })
-            }
-            onViewNote={(trade) => setNoteTrade(trade)}
-          />
+          {activeView === 'calendar' && (
+            <MonthlyCalendarRecap
+              trades={state.trades}
+              monthStr={anchorMonth}
+              onChangeMonth={(nextMonth) => {
+                setAnchorMonth(nextMonth);
+              }}
+              onOpenDayRecap={(date) => {
+                setPeriod('custom');
+                setCustomStart(date);
+                setCustomEnd(date);
+                setAnchorMonth(date.slice(0, 7));
+                switchView('overview');
+              }}
+              onAddTradeForDate={(date) => {
+                setEditingTrade(null);
+                setCustomTradeDate(date);
+                setTradeModalOpen(true);
+              }}
+              onEditTrade={(trade) => {
+                setEditingTrade(trade);
+                setCustomTradeDate(null);
+                setTradeModalOpen(true);
+              }}
+              onExportImage={handleExportImage}
+            />
+          )}
 
-          {/* 6. Static Data Import/Export & PDF Management */}
-          <section
-            id="data-section"
-            aria-label="Manajemen Data Statis dan Ekspor Laporan"
-            className="no-print flex flex-col gap-4 rounded-xl border border-slate-800 bg-[#111827] p-5 lg:flex-row lg:items-center lg:justify-between"
-          >
-            <div>
-              <h3 className="text-sm font-bold text-slate-100">
-                Manajemen Data Statis &amp; Ekspor Laporan (LocalStorage Browser)
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Data tersimpan otomatis di browser Anda. Gunakan Backup JSON untuk pindah perangkat, Excel CSV untuk olah data, atau Ekspor PDF untuk arsip rekap bulanan.
-              </p>
+          {activeView === 'journal' && (
+            <div className="space-y-4">
+              {filters.scope === 'period' && (
+                <section
+                  aria-label="Kontrol Periode Jurnal"
+                  className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-[#111827] p-4 lg:flex-row lg:items-center lg:justify-between"
+                >
+                  <div
+                    role="tablist"
+                    aria-label="Pilih Periode Jurnal"
+                    className="grid grid-cols-3 gap-1 rounded-lg border border-slate-800 bg-[#0d1320] p-1 sm:inline-flex sm:flex-wrap"
+                  >
+                    {(
+                      [
+                        { id: 'monthly', label: 'Bulanan' },
+                        { id: 'custom', label: 'Custom' },
+                        { id: 'all', label: 'Semua Waktu' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={period === tab.id}
+                        onClick={() => setPeriod(tab.id)}
+                        className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          period === tab.id
+                            ? 'bg-amber-500 text-slate-950 font-bold'
+                            : 'text-slate-400 hover:text-slate-100'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {period === 'monthly' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handlePrevPeriod}
+                          aria-label="Bulan sebelumnya"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1a2234] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5" />
+                          Prev
+                        </button>
+                        <input
+                          type="month"
+                          aria-label="Pilih bulan jurnal"
+                          value={anchorMonth}
+                          onChange={(e) => {
+                            if (e.target.value) setAnchorMonth(e.target.value);
+                          }}
+                          className="rounded-lg border border-slate-700 bg-[#0d1320] px-2.5 py-1.5 font-mono-num text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleNextPeriod}
+                          aria-label="Bulan berikutnya"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1a2234] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          Next
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+
+                    {period === 'custom' && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="date"
+                          aria-label="Tanggal mulai jurnal custom"
+                          value={customStart}
+                          onChange={(e) => {
+                            if (e.target.value) setCustomStart(e.target.value);
+                          }}
+                          className="rounded-lg border border-slate-700 bg-[#0d1320] px-2.5 py-1.5 font-mono-num text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                        />
+                        <span className="text-xs text-slate-400">s/d</span>
+                        <input
+                          type="date"
+                          aria-label="Tanggal akhir jurnal custom"
+                          value={customEnd}
+                          onChange={(e) => {
+                            if (e.target.value) setCustomEnd(e.target.value);
+                          }}
+                          className="rounded-lg border border-slate-700 bg-[#0d1320] px-2.5 py-1.5 font-mono-num text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                        />
+                      </div>
+                    )}
+
+                    {period !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={handleTodayPeriod}
+                        className="rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Bulan Ini
+                      </button>
+                    )}
+
+                    <span className="font-mono-num text-xs font-bold text-amber-300 px-2 py-1">
+                      {range.label}
+                    </span>
+                  </div>
+                </section>
+              )}
+
+              <JournalSection
+                allTrades={state.trades}
+                periodTrades={periodTrades}
+                periodLabel={range.label}
+                filters={filters}
+                onChangeFilters={setFilters}
+                onAddTrade={() => {
+                  setEditingTrade(null);
+                  setTradeModalOpen(true);
+                }}
+                onEditTrade={(trade) => {
+                  setEditingTrade(trade);
+                  setTradeModalOpen(true);
+                }}
+                onDeleteTrade={(trade) =>
+                  setConfirmAction({ kind: 'delete-trade', trade })
+                }
+                onViewNote={(trade) => setNoteTrade(trade)}
+              />
             </div>
+          )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleExportImage}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ImageIcon className="h-3.5 w-3.5" />
-                Ekspor Gambar Kalender (.png)
-              </button>
-              <button
-                type="button"
-                onClick={handleExportPDF}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                Ekspor PDF
-              </button>
-              <button
-                type="button"
-                onClick={handleExportJSON}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Export Backup (.json)
-              </button>
-              <button
-                type="button"
-                onClick={() => setImportModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Import Restore (.json)
-              </button>
-              <button
-                type="button"
-                onClick={handleExportCSV}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                Export Excel (.csv)
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmAction({ kind: 'load-demo' })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Muat Data Contoh
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmAction({ kind: 'reset-all' })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/20 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Reset Semua Data
-              </button>
-            </div>
-          </section>
+          {activeView === 'data' && (
+            <DataManagementSection
+              tradeCount={state.trades.length}
+              isDemoData={state.isDemoData}
+              settings={state.settings}
+              activeRangeLabel={range.label}
+              activeMonthStr={anchorMonth}
+              taxYear={taxYear}
+              onExportPDF={handleExportPDF}
+              onExportImage={handleExportImage}
+              onExportTaxPDF={handleExportTaxPDF}
+              onExportJSON={handleExportJSON}
+              onOpenImportModal={() => setImportModalOpen(true)}
+              onExportCSV={handleExportCSV}
+              onLoadDemo={() => setConfirmAction({ kind: 'load-demo' })}
+              onResetAll={() => setConfirmAction({ kind: 'reset-all' })}
+            />
+          )}
         </main>
       </div>
 
@@ -1052,7 +1185,7 @@ export default function App() {
         open={tradeModalOpen}
         editingTrade={editingTrade}
         defaultDate={customTradeDate || getLatestTradingDateStr()}
-        isStopWarningActive={risk.status === 'EXCEEDED'}
+        isStopWarningActive={currentMonthRisk.status === 'EXCEEDED'}
         onClose={() => {
           setTradeModalOpen(false);
           setEditingTrade(null);
@@ -1073,7 +1206,7 @@ export default function App() {
 
       <StopAlertModal
         open={stopAlertOpen}
-        risk={risk}
+        risk={currentMonthRisk}
         onClose={() => setStopAlertOpen(false)}
       />
 

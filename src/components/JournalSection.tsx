@@ -10,6 +10,7 @@ import {
 interface JournalSectionProps {
   allTrades: TradeEntry[];
   periodTrades: TradeEntry[];
+  periodLabel?: string;
   filters: JournalFilters;
   onChangeFilters: (next: JournalFilters) => void;
   onAddTrade: () => void;
@@ -21,6 +22,7 @@ interface JournalSectionProps {
 export function JournalSection({
   allTrades,
   periodTrades,
+  periodLabel,
   filters,
   onChangeFilters,
   onAddTrade,
@@ -33,6 +35,7 @@ export function JournalSection({
   return (
     <section
       id="journal-section"
+      data-testid="journal-section"
       aria-label="Jurnal Log Trading XAUUSD"
       className="rounded-xl border border-slate-800 bg-[#111827] p-5"
     >
@@ -43,6 +46,7 @@ export function JournalSection({
           </h3>
           <p className="text-xs text-slate-400">
             Menampilkan <span className="font-mono-num font-semibold text-slate-200">{rows.length}</span> entri jurnal
+            {filters.scope === 'period' && periodLabel ? ` · Periode ${periodLabel}` : ' · Semua log tersimpan'}
           </p>
         </div>
 

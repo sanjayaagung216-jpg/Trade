@@ -114,3 +114,69 @@ export interface CalendarMonthData {
   totalPnL: number;
 }
 
+export type PtkpCode =
+  | 'TK/0'
+  | 'TK/1'
+  | 'TK/2'
+  | 'TK/3'
+  | 'K/0'
+  | 'K/1'
+  | 'K/2'
+  | 'K/3'
+  | 'K/I/0'
+  | 'K/I/1'
+  | 'K/I/2'
+  | 'K/I/3';
+
+export interface TaxProfile {
+  ptkpCode: PtkpCode;
+  otherNetIncomeAnnual: number; // Penghasilan neto non-trading setahun (IDR)
+  taxCreditPaid: number; // Kredit pajak / PPh sudah dipotong pihak lain (IDR)
+}
+
+export interface TaxBracketLine {
+  layer: number;
+  label: string;
+  ratePct: number;
+  maxSpan: number | null; // null = unlimited
+  taxableAmount: number;
+  taxAmount: number;
+}
+
+export interface TaxMonthlyRow {
+  monthStr: string;
+  monthName: string;
+  tradeCount: number;
+  grossProfit: number;
+  grossLoss: number;
+  netPnL: number;
+}
+
+export interface TaxReportResult {
+  year: number;
+  ptkpCode: PtkpCode;
+  ptkpLabel: string;
+  ptkpAmount: number;
+  tradeCount: number;
+  tradingGrossProfit: number;
+  tradingGrossLoss: number;
+  tradingNetPnL: number;
+  taxableTradingIncome: number;
+  otherNetIncomeAnnual: number;
+  totalNetIncome: number;
+  rawPkp: number;
+  pkpRounded: number;
+  brackets: TaxBracketLine[];
+  totalTaxDue: number;
+  incrementalTradingTax: number;
+  taxCreditPaid: number;
+  taxPayable: number;
+  taxOverpaid: number;
+  effectiveRateOnNetPct: number;
+  effectiveRateOnTradingPct: number;
+  monthlyInstallmentEstimate: number;
+  netIncomeAfterTax: number;
+  status: 'NO_PROFIT' | 'BELOW_PTKP' | 'TAX_DUE' | 'OVERPAID';
+  monthlyRows: TaxMonthlyRow[];
+}
+
