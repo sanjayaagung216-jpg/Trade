@@ -72,6 +72,20 @@ export function RiskBanner({
       data-risk-status={risk.status}
       className={`rounded-xl border p-5 transition-colors duration-200 ${containerStyle}`}
     >
+      <div
+        data-testid="risk-discipline-quote"
+        className={`mb-4 rounded-lg border px-3.5 py-2.5 text-xs sm:text-sm font-medium leading-relaxed ${
+          isExceeded
+            ? 'border-red-500/45 bg-red-950/50 text-red-100'
+            : isApproaching
+              ? 'border-amber-500/45 bg-amber-950/35 text-amber-100'
+              : 'border-emerald-500/30 bg-emerald-950/30 text-emerald-100'
+        }`}
+      >
+        <span className="font-bold text-amber-300">Pengingat Disiplin:</span>{' '}
+        Jaga risiko Anda — ingat, cari uang itu susah. Tetap disiplin mengikuti trading plan, batasi lot, dan berhenti sejenak jika emosi mulai tidak tenang.
+      </div>
+
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div className="flex items-start gap-3.5 min-w-0 xl:max-w-[440px]">
           <div
@@ -200,20 +214,6 @@ export function RiskBanner({
           <span className="font-mono-num font-semibold text-slate-300">
             Terpakai: {risk.pctUsed.toFixed(1)}% · Ambang Peringatan: {risk.warningThresholdPct}%
           </span>
-        </div>
-
-        <div
-          data-testid="risk-discipline-quote"
-          className={`mt-3 rounded-lg border px-3.5 py-2.5 text-xs font-medium leading-relaxed ${
-            isExceeded
-              ? 'border-red-500/35 bg-red-950/40 text-red-200'
-              : isApproaching
-                ? 'border-orange-500/35 bg-orange-950/35 text-orange-200'
-                : 'border-emerald-500/25 bg-emerald-950/25 text-emerald-200'
-          }`}
-        >
-          <span className="font-bold text-amber-300">Pengingat Disiplin:</span>{' '}
-          Jaga risiko Anda — ingat, cari uang itu susah. Tetap disiplin mengikuti trading plan, batasi lot, dan berhenti sejenak jika emosi mulai tidak tenang.
         </div>
       </div>
     </section>
