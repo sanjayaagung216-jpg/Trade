@@ -41,7 +41,6 @@ interface ChartsSectionProps {
   range: PeriodRange;
   periodTrades: TradeEntry[];
   metrics: PeriodMetrics;
-  anchorDate: string;
   anchorMonth: string;
   donutMode: 'result' | 'session';
   onChangeDonutMode: (mode: 'result' | 'session') => void;
@@ -62,7 +61,6 @@ export function ChartsSection({
   range,
   periodTrades,
   metrics,
-  anchorDate,
   anchorMonth,
   donutMode,
   onChangeDonutMode,
@@ -82,7 +80,6 @@ export function ChartsSection({
     allTrades,
     range,
     periodTrades,
-    anchorDate,
     anchorMonth,
   );
 

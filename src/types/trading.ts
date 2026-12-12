@@ -1,6 +1,7 @@
 export type TradeDirection = 'BUY' | 'SELL';
 export type MarketSession = 'Asia' | 'London' | 'New York' | 'Overlap';
-export type PeriodType = 'daily' | 'weekly' | 'monthly' | 'all';
+export type TradeSetup = 'Breakout' | 'Supply & Demand';
+export type PeriodType = 'monthly' | 'custom' | 'all';
 export type LossCalcMode = 'net' | 'gross';
 export type RiskStatus = 'SAFE' | 'APPROACHING' | 'EXCEEDED';
 export type TradeOutcome = 'PROFIT' | 'LOSS' | 'BEP';
@@ -103,7 +104,7 @@ export interface CalendarDayCell {
 
 export interface CalendarMonthData {
   monthStr: string;
-  leadingEmptyCount: number; // 0 (Mon) .. 6 (Sun)
+  leadingEmptyCount: number; // 0 (Sen) .. 4 (Jum)
   days: CalendarDayCell[];
   tradingDays: number;
   profitDays: number;

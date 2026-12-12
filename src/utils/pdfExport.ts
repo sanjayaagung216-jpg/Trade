@@ -82,7 +82,7 @@ export function exportTradingRecapPDF({
 
   doc.setFillColor(...riskBg);
   doc.setDrawColor(...riskBorder);
-  doc.roundedRect(margin, y, contentW, 16, 2, 2, 'FD');
+  doc.roundedRect(margin, y, contentW, 21, 2, 2, 'FD');
 
   doc.setTextColor(...riskBorder);
   doc.setFont('helvetica', 'bold');
@@ -102,7 +102,15 @@ export function exportTradingRecapPDF({
     y + 12,
   );
 
-  y += 22;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.text(
+    'Pengingat Disiplin: Jaga risiko Anda — ingat, cari uang itu susah. Tetap disiplin pada plan!',
+    margin + 4,
+    y + 17.5,
+  );
+
+  y += 26;
 
   // Summary KPI Grid (2 rows x 3 cols)
   const kpis = [

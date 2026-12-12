@@ -13,8 +13,10 @@ import {
   filterTradesByPeriod,
   formatCompactIDR,
   formatIDR,
+  getLatestTradingDateStr,
   getPeriodRange,
   getWeekBounds,
+  isTradingDay,
   mergeOrReplaceState,
   parseAndValidateImport,
 } from './tradingLogic';
@@ -101,14 +103,29 @@ test('evaluateMonthlyRisk transitions SAFE -> APPROACHING -> EXCEEDED in net and
   assert.equal(grossEval.status, 'APPROACHING');
 });
 
-test('demo state starts in APPROACHING warning state for immediate visibility', () => {
-  const demo = createDemoState(new Date(2026, 10, 21, 9, 0));
-  const risk = evaluateMonthlyRisk(demo.trades, demo.settings, '2026-11');
-  assert.equal(risk.status, 'APPROACHING');
-  assert.ok(risk.pctUsed >= 75 && risk.pctUsed < 100);
+test('isTradingDay and getLatestTradingDateStr exclude Saturday and Sunday', () => {
+  assert.equal(isTradingDay('2026-12-11'), true); // Friday
+  assert.equal(isTradingDay('2026-12-12'), false); // Saturday
+  assert.equal(isTradingDay('2026-12-13'), false); // Sunday
+  assert.equal(isTradingDay('2026-12-14'), true); // Monday
+
+  assert.equal(getLatestTradingDateStr(new Date(2026, 11, 12, 10, 0)), '2026-12-11'); // Sat -> Fri
+  assert.equal(getLatestTradingDateStr(new Date(2026, 11, 13, 10, 0)), '2026-12-11'); // Sun -> Fri
+  assert.equal(getLatestTradingDateStr(new Date(2026, 11, 10, 10, 0)), '2026-12-10'); // Thu -> Thu
 });
 
-test('computeMetrics and filterTradesByPeriod compute accurate KPIs', () => {
+test('demo state starts in APPROACHING warning state and uses Mon-Fri trading days only', () => {
+  const demoSat = createDemoState(new Date(2026, 11, 12, 9, 0)); // Saturday Dec 12, 2026
+  const risk = evaluateMonthlyRisk(demoSat.trades, demoSat.settings, '2026-12');
+  assert.equal(risk.status, 'APPROACHING');
+  assert.ok(risk.pctUsed >= 75 && risk.pctUsed < 100);
+  assert.ok(demoSat.trades.every((t) => isTradingDay(t.date)));
+
+  const demoNov = createDemoState(new Date(2026, 10, 1, 9, 0)); // Sunday Nov 1, 2026
+  assert.ok(demoNov.trades.every((t) => isTradingDay(t.date)));
+});
+
+test('computeMetrics and filterTradesByPeriod compute accurate KPIs for custom and monthly ranges', () => {
   const trades: TradeEntry[] = [
     makeTrade({ id: '1', date: '2026-11-21', direction: 'BUY', lot: 0.05, pnl: 1500000 }),
     makeTrade({ id: '2', date: '2026-11-21', direction: 'SELL', lot: 0.10, pnl: -500000 }),
@@ -116,11 +133,17 @@ test('computeMetrics and filterTradesByPeriod compute accurate KPIs', () => {
     makeTrade({ id: '4', date: '2026-11-15', direction: 'SELL', lot: 0.05, pnl: 800000 }),
   ];
 
-  const dailyRange = getPeriodRange('daily', '2026-11-21', '2026-11');
-  const dailyTrades = filterTradesByPeriod(trades, dailyRange);
-  assert.equal(dailyTrades.length, 3);
+  // Swapped custom dates should auto-normalize start <= end
+  const customSingleRange = getPeriodRange('custom', '2026-11', '2026-11-21', '2026-11-21');
+  const dayTrades = filterTradesByPeriod(trades, customSingleRange);
+  assert.equal(dayTrades.length, 3);
 
-  const metrics = computeMetrics(dailyTrades);
+  const customSpanRange = getPeriodRange('custom', '2026-11', '2026-11-21', '2026-11-15');
+  assert.equal(customSpanRange.start, '2026-11-15');
+  assert.equal(customSpanRange.end, '2026-11-21');
+  assert.equal(filterTradesByPeriod(trades, customSpanRange).length, 4);
+
+  const metrics = computeMetrics(dayTrades);
   assert.equal(metrics.totalPnL, 1000000);
   assert.equal(metrics.wins, 1);
   assert.equal(metrics.losses, 1);
@@ -145,13 +168,14 @@ test('parseAndValidateImport and mergeOrReplaceState handle valid, invalid, and 
     JSON.stringify({
       settings: { monthlyLossLimit: 8000000, warningThresholdPct: 80, lossCalcMode: 'gross' },
       trades: [
-        { id: 'demo_tr_01', date: '2026-11-21', direction: 'SELL', lot: 0.05, pnl: -400000 },
+        { id: 'demo_tr_01', date: '2026-11-21', direction: 'SELL', lot: 0.05, pnl: -400000, setup: 'Supply & Demand' },
       ],
     }),
   );
 
   assert.equal(payload.trades.length, 1);
   assert.equal(payload.trades[0].pair, 'XAUUSD');
+  assert.equal(payload.trades[0].setup, 'Supply & Demand');
 
   const demo = createDemoState(new Date(2026, 10, 21, 9, 0));
   const merged = mergeOrReplaceState(demo, payload, 'merge');
@@ -164,21 +188,26 @@ test('parseAndValidateImport and mergeOrReplaceState handle valid, invalid, and 
   assert.equal(replaced.settings.lossCalcMode, 'gross');
 });
 
-test('buildChartDatasets and buildCsvContent generate non-empty structured output', () => {
-  const demo = createDemoState(new Date(2026, 10, 21, 9, 0));
-  const range = getPeriodRange('monthly', '2026-11-21', '2026-11');
+test('buildChartDatasets and buildCsvContent generate weekday-only daily output', () => {
+  const demo = createDemoState(new Date(2026, 10, 20, 9, 0));
+  const range = getPeriodRange('monthly', '2026-11', '2026-11-01', '2026-11-20');
   const periodTrades = filterTradesByPeriod(demo.trades, range);
-  const charts = buildChartDatasets(demo.trades, range, periodTrades, '2026-11-21', '2026-11');
+  const charts = buildChartDatasets(demo.trades, range, periodTrades, '2026-11');
 
-  assert.equal(charts.barLabels.length, 30); // November has 30 days
+  assert.equal(charts.barLabels.length, 21); // November 2026 has 21 Mon-Fri weekdays
   assert.ok(charts.eqValues.length > 1);
+
+  const customRange = getPeriodRange('custom', '2026-11', '2026-11-15', '2026-11-21');
+  const customTrades = filterTradesByPeriod(demo.trades, customRange);
+  const customCharts = buildChartDatasets(demo.trades, customRange, customTrades, '2026-11');
+  assert.equal(customCharts.barLabels.length, 5); // Mon Nov 16 .. Fri Nov 20
 
   const csv = buildCsvContent(demo.trades);
   assert.ok(csv.startsWith('\uFEFFID,Tanggal,Jam,Pair'));
   assert.ok(csv.includes('XAUUSD'));
 });
 
-test('buildMonthlyCalendarGrid aligns Monday-first weekdays and aggregates daily PnL & counts', () => {
+test('buildMonthlyCalendarGrid shows Monday-Friday only and excludes Saturday & Sunday', () => {
   const trades: TradeEntry[] = [
     makeTrade({ id: 'a1', date: '2026-11-03', pnl: 1500000 }),
     makeTrade({ id: 'a2', date: '2026-11-03', pnl: 400000 }),
@@ -187,10 +216,11 @@ test('buildMonthlyCalendarGrid aligns Monday-first weekdays and aggregates daily
     makeTrade({ id: 'a5', date: '2026-10-15', pnl: 999999 }), // different month ignored
   ];
 
-  // November 2026 starts on Sunday -> Monday-first grid has 6 leading empty cells
+  // November 2026 starts on Sunday Nov 1 -> first trading day is Mon Nov 2 (leadingEmptyCount = 0, 21 weekdays)
   const cal = buildMonthlyCalendarGrid(trades, '2026-11');
-  assert.equal(cal.leadingEmptyCount, 6);
-  assert.equal(cal.days.length, 30);
+  assert.equal(cal.leadingEmptyCount, 0);
+  assert.equal(cal.days.length, 21);
+  assert.ok(cal.days.every((d) => isTradingDay(d.date)));
   assert.equal(cal.tradingDays, 3);
   assert.equal(cal.profitDays, 1);
   assert.equal(cal.lossDays, 1);
@@ -198,17 +228,25 @@ test('buildMonthlyCalendarGrid aligns Monday-first weekdays and aggregates daily
   assert.equal(cal.totalTrades, 4);
   assert.equal(cal.totalPnL, -400000);
 
-  const day3 = cal.days[2]; // 3 Nov
-  assert.equal(day3.date, '2026-11-03');
-  assert.equal(day3.tradeCount, 2);
-  assert.equal(day3.netPnL, 1900000);
+  const nov2 = cal.days[0]; // 2 Nov (Mon, no trades)
+  assert.equal(nov2.date, '2026-11-02');
+  assert.equal(nov2.tradeCount, 0);
 
-  const day6 = cal.days[5]; // 6 Nov
-  assert.equal(day6.tradeCount, 1);
-  assert.equal(day6.netPnL, -2300000);
+  const nov3 = cal.days[1]; // 3 Nov (Tue)
+  assert.equal(nov3.date, '2026-11-03');
+  assert.equal(nov3.tradeCount, 2);
+  assert.equal(nov3.netPnL, 1900000);
 
-  const day1 = cal.days[0]; // 1 Nov (no trades)
-  assert.equal(day1.tradeCount, 0);
-  assert.equal(day1.netPnL, 0);
+  const nov6 = cal.days[4]; // 6 Nov (Fri)
+  assert.equal(nov6.date, '2026-11-06');
+  assert.equal(nov6.tradeCount, 1);
+  assert.equal(nov6.netPnL, -2300000);
+
+  // December 2026 starts on Tuesday Dec 1 -> 1 leading empty (Monday), 23 weekdays
+  const decCal = buildMonthlyCalendarGrid([], '2026-12');
+  assert.equal(decCal.leadingEmptyCount, 1);
+  assert.equal(decCal.days.length, 23);
+  assert.equal(decCal.days[0].date, '2026-12-01');
+  assert.ok(decCal.days.every((d) => isTradingDay(d.date)));
 });
 

@@ -5,12 +5,15 @@ import type {
   TradeDirection,
   TradeEntry,
   TradeOutcome,
+  TradeSetup,
 } from '../types/trading';
 import {
   formatIDR,
   generateTradeId,
+  getLatestTradingDateStr,
+  isTradingDay,
+  normalizeTradeSetup,
   pad2,
-  toLocalDateStr,
 } from '../utils/tradingLogic';
 
 interface TradeModalProps {
@@ -35,7 +38,7 @@ export function TradeModal({
   const [direction, setDirection] = useState<TradeDirection>('BUY');
   const [lot, setLot] = useState('0.05');
   const [session, setSession] = useState<MarketSession>('New York');
-  const [setup, setSetup] = useState('');
+  const [setup, setSetup] = useState<TradeSetup>('Breakout');
   const [entry, setEntry] = useState('');
   const [exit, setExit] = useState('');
   const [outcome, setOutcome] = useState<TradeOutcome>('PROFIT');
@@ -53,7 +56,7 @@ export function TradeModal({
       setDirection(editingTrade.direction);
       setLot(String(editingTrade.lot));
       setSession(editingTrade.session || 'New York');
-      setSetup(editingTrade.setup || '');
+      setSetup(normalizeTradeSetup(editingTrade.setup));
       setEntry(editingTrade.entry !== null ? String(editingTrade.entry) : '');
       setExit(editingTrade.exit !== null ? String(editingTrade.exit) : '');
       setEmotion(editingTrade.emotion || 'Disiplin Sesuai Plan');
@@ -72,12 +75,12 @@ export function TradeModal({
       }
     } else {
       const now = new Date();
-      setDate(defaultDate || toLocalDateStr(now));
+      setDate(defaultDate || getLatestTradingDateStr(now));
       setTime(`${pad2(now.getHours())}:${pad2(now.getMinutes())}`);
       setDirection('BUY');
       setLot('0.05');
       setSession('New York');
-      setSetup('');
+      setSetup('Breakout');
       setEntry('');
       setExit('');
       setOutcome('PROFIT');
@@ -93,10 +96,16 @@ export function TradeModal({
   const signedPreview =
     outcome === 'LOSS' ? -rawNominal : outcome === 'BEP' ? 0 : rawNominal;
 
+  const isWeekendDate = Boolean(date) && !isTradingDay(date);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!date) {
       setFormError('Tanggal trade wajib diisi.');
+      return;
+    }
+    if (!isTradingDay(date)) {
+      setFormError('Market XAUUSD tutup pada hari Sabtu & Minggu. Pilih tanggal Senin–Jumat.');
       return;
     }
     const parsedLot = Number(lot);
@@ -126,7 +135,7 @@ export function TradeModal({
       entry: parsedEntry !== null && Number.isFinite(parsedEntry) ? parsedEntry : null,
       exit: parsedExit !== null && Number.isFinite(parsedExit) ? parsedExit : null,
       pnl: signedPreview,
-      setup: setup.trim() || 'Umum',
+      setup,
       emotion,
       notes: notes.trim(),
     };
@@ -188,10 +197,18 @@ export function TradeModal({
                   id="trade-date"
                   type="date"
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  onChange={(e) => {
+                    setDate(e.target.value);
+                    if (formError) setFormError('');
+                  }}
                   required
                   className="w-full rounded-lg border border-slate-700 bg-[#0d1320] px-3 py-2 text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
                 />
+                {isWeekendDate && (
+                  <p className="text-[11px] font-medium text-amber-400">
+                    Hari Sabtu &amp; Minggu tidak tersedia (market XAUUSD tutup).
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1">
@@ -276,23 +293,15 @@ export function TradeModal({
                 <label htmlFor="trade-setup" className="block text-xs font-semibold text-slate-300">
                   Setup / Strategi
                 </label>
-                <input
+                <select
                   id="trade-setup"
-                  type="text"
-                  list="xau-setup-list"
                   value={setup}
-                  onChange={(e) => setSetup(e.target.value)}
-                  placeholder="cth: SMC / Order Block"
+                  onChange={(e) => setSetup(e.target.value as TradeSetup)}
                   className="w-full rounded-lg border border-slate-700 bg-[#0d1320] px-3 py-2 text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
-                />
-                <datalist id="xau-setup-list">
-                  <option value="SMC / Order Block" />
-                  <option value="Supply & Demand" />
-                  <option value="Breakout & Retest" />
-                  <option value="SNR / Trendline" />
-                  <option value="Scalping News (NFP/CPI)" />
-                  <option value="Liquidity Sweep" />
-                </datalist>
+                >
+                  <option value="Breakout">Breakout</option>
+                  <option value="Supply & Demand">Supply &amp; Demand</option>
+                </select>
               </div>
 
               <div className="space-y-1">

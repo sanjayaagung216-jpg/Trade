@@ -66,9 +66,9 @@ export function StopAlertModal({ open, risk, onClose }: StopAlertModalProps) {
           </div>
 
           <ul className="list-disc space-y-1.5 pl-5 text-xs text-slate-300">
+            <li>Ingat, cari uang itu susah — jaga modal dan tetap disiplin pada batas yang Anda buat sendiri.</li>
             <li>Jangan menaikkan lot untuk mengejar balik modal (Revenge Trade).</li>
-            <li>Evaluasi kembali jurnal log bulan ini untuk mencari pola kesalahan.</li>
-            <li>Istirahat dan mulai kembali dengan pikiran jernih di bulan berikutnya.</li>
+            <li>Evaluasi kembali jurnal log bulan ini dan mulai lagi dengan tenang di bulan berikutnya.</li>
           </ul>
         </div>
 

@@ -34,6 +34,16 @@ export const DEFAULT_SETTINGS: RiskSettings = {
   initialCapital: 25000000,
 };
 
+export const VALID_TRADE_SETUPS = ['Breakout', 'Supply & Demand'] as const;
+
+export function normalizeTradeSetup(raw: unknown): 'Breakout' | 'Supply & Demand' {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val.includes('supply') || val.includes('demand') || val.includes('snr') || val.includes('smc')) {
+    return 'Supply & Demand';
+  }
+  return 'Breakout';
+}
+
 export function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
@@ -73,6 +83,20 @@ export function getWeekBounds(dateStr: string): { start: string; end: string } {
     start: toLocalDateStr(mon),
     end: toLocalDateStr(sun),
   };
+}
+
+export function isTradingDay(dateStr: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const day = parseLocalDate(dateStr).getDay();
+  return day !== 0 && day !== 6;
+}
+
+export function getLatestTradingDateStr(now = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = d.getDay();
+  if (day === 6) d.setDate(d.getDate() - 1);
+  else if (day === 0) d.setDate(d.getDate() - 2);
+  return toLocalDateStr(d);
 }
 
 export function formatDateID(dateStr: string): string {
@@ -163,26 +187,10 @@ export function evaluateMonthlyRisk(
 
 export function getPeriodRange(
   period: PeriodType,
-  anchorDate: string,
   anchorMonth: string,
+  customStart: string,
+  customEnd: string,
 ): PeriodRange {
-  if (period === 'daily') {
-    return {
-      type: 'daily',
-      start: anchorDate,
-      end: anchorDate,
-      label: `Harian: ${formatDateID(anchorDate)}`,
-    };
-  }
-  if (period === 'weekly') {
-    const wb = getWeekBounds(anchorDate);
-    return {
-      type: 'weekly',
-      start: wb.start,
-      end: wb.end,
-      label: `Mingguan: ${formatDateID(wb.start)} – ${formatDateID(wb.end)}`,
-    };
-  }
   if (period === 'monthly') {
     const [y, m] = anchorMonth.split('-').map(Number);
     const lastDay = new Date(y, m, 0).getDate();
@@ -191,6 +199,22 @@ export function getPeriodRange(
       start: `${anchorMonth}-01`,
       end: `${anchorMonth}-${pad2(lastDay)}`,
       label: `Bulanan: ${formatMonthID(anchorMonth)}`,
+    };
+  }
+  if (period === 'custom') {
+    const fallback = toLocalDateStr(new Date());
+    const rawStart = customStart || fallback;
+    const rawEnd = customEnd || rawStart;
+    const start = rawStart <= rawEnd ? rawStart : rawEnd;
+    const end = rawStart <= rawEnd ? rawEnd : rawStart;
+    return {
+      type: 'custom',
+      start,
+      end,
+      label:
+        start === end
+          ? `Custom: ${formatDateID(start)}`
+          : `Custom: ${formatDateID(start)} – ${formatDateID(end)}`,
     };
   }
   return {
@@ -301,23 +325,18 @@ export interface ChartDatasetBundle {
 }
 
 export function buildChartDatasets(
-  allTrades: TradeEntry[],
+  _allTrades: TradeEntry[],
   range: PeriodRange,
   periodTrades: TradeEntry[],
-  anchorDate: string,
   anchorMonth: string,
 ): ChartDatasetBundle {
-  const allSorted = sortTradesChronological(allTrades);
-
-  let equityTrades = periodTrades;
-  let equitySub = 'Akumulasi P&L pada periode terpilih';
-  if (range.type === 'daily') {
-    const start14 = addDays(anchorDate, -13);
-    equityTrades = allSorted.filter(
-      (t) => t.date >= start14 && t.date <= anchorDate,
-    );
-    equitySub = `Tren kumulatif 14 hari s/d ${formatDateID(anchorDate)}`;
-  }
+  const equityTrades = periodTrades;
+  const equitySub =
+    range.type === 'monthly'
+      ? `Akumulasi P&L sepanjang ${formatMonthID(anchorMonth)}`
+      : range.type === 'custom'
+        ? `Akumulasi P&L periode ${range.label.replace('Custom: ', '')}`
+        : 'Akumulasi P&L keseluruhan trade';
 
   const eqLabels = ['Awal'];
   const eqValues = [0];
@@ -332,47 +351,54 @@ export function buildChartDatasets(
   const barValues: number[] = [];
   let barSub = 'Hijau = Profit, Merah = Loss';
 
-  if (range.type === 'daily') {
-    const start14 = addDays(anchorDate, -13);
-    const dailyMap = new Map<string, number>();
-    for (let i = 0; i < 14; i++) {
-      dailyMap.set(addDays(start14, i), 0);
-    }
-    for (const t of allSorted) {
-      if (dailyMap.has(t.date)) {
-        dailyMap.set(t.date, (dailyMap.get(t.date) || 0) + (Number(t.pnl) || 0));
-      }
-    }
-    for (const [dStr, val] of dailyMap.entries()) {
-      const d = parseLocalDate(dStr);
-      barLabels.push(`${d.getDate()}/${d.getMonth() + 1}`);
-      barValues.push(val);
-    }
-    barSub = `P&L harian 14 hari terakhir (s/d ${formatDateID(anchorDate)})`;
-  } else if (range.type === 'weekly') {
-    const wb = getWeekBounds(anchorDate);
-    for (let i = 0; i < 7; i++) {
-      const dStr = addDays(wb.start, i);
-      const d = parseLocalDate(dStr);
-      const sum = periodTrades
-        .filter((t) => t.date === dStr)
-        .reduce((acc, t) => acc + (Number(t.pnl) || 0), 0);
-      barLabels.push(`${DAY_NAMES_SHORT[d.getDay()]} ${d.getDate()}`);
-      barValues.push(sum);
-    }
-    barSub = 'Breakdown P&L per hari (Senin – Minggu)';
-  } else if (range.type === 'monthly') {
+  if (range.type === 'monthly') {
     const [y, m] = anchorMonth.split('-').map(Number);
     const daysInMonth = new Date(y, m, 0).getDate();
     for (let day = 1; day <= daysInMonth; day++) {
       const dStr = `${anchorMonth}-${pad2(day)}`;
+      if (!isTradingDay(dStr)) continue;
       const sum = periodTrades
         .filter((t) => t.date === dStr)
         .reduce((acc, t) => acc + (Number(t.pnl) || 0), 0);
       barLabels.push(String(day));
       barValues.push(sum);
     }
-    barSub = `P&L harian sepanjang ${formatMonthID(anchorMonth)}`;
+    barSub = `P&L harian (Senin–Jumat) sepanjang ${formatMonthID(anchorMonth)}`;
+  } else if (range.type === 'custom' && range.start && range.end) {
+    const startDt = parseLocalDate(range.start);
+    const endDt = parseLocalDate(range.end);
+    const totalDays = Math.max(
+      1,
+      Math.round((endDt.getTime() - startDt.getTime()) / (1000 * 60 * 60 * 24)) + 1,
+    );
+
+    if (totalDays <= 45) {
+      for (let i = 0; i < totalDays; i++) {
+        const dStr = addDays(range.start, i);
+        if (!isTradingDay(dStr)) continue;
+        const d = parseLocalDate(dStr);
+        const sum = periodTrades
+          .filter((t) => t.date === dStr)
+          .reduce((acc, t) => acc + (Number(t.pnl) || 0), 0);
+        barLabels.push(`${d.getDate()}/${d.getMonth() + 1}`);
+        barValues.push(sum);
+      }
+      barSub = `P&L harian Senin–Jumat (${formatDateID(range.start)} – ${formatDateID(range.end)})`;
+    } else {
+      const monthMap = new Map<string, number>();
+      for (const t of periodTrades) {
+        const mKey = t.date.slice(0, 7);
+        monthMap.set(mKey, (monthMap.get(mKey) || 0) + (Number(t.pnl) || 0));
+      }
+      for (const [mKey, val] of [...monthMap.entries()].sort((a, b) =>
+        a[0].localeCompare(b[0]),
+      )) {
+        const [yy, mm] = mKey.split('-').map(Number);
+        barLabels.push(`${MONTH_NAMES_SHORT[(mm || 1) - 1]} ${yy}`);
+        barValues.push(val);
+      }
+      barSub = `Rekap P&L bulanan (${formatDateID(range.start)} – ${formatDateID(range.end)})`;
+    }
   } else {
     const monthMap = new Map<string, number>();
     for (const t of periodTrades) {
@@ -395,7 +421,6 @@ export function buildChartDatasets(
 export function buildSubPeriodBreakdown(
   range: PeriodRange,
   periodTrades: TradeEntry[],
-  anchorDate: string,
   anchorMonth: string,
 ): { title: string; subtitle: string; colName: string; rows: SubPeriodRow[] } {
   const groups = new Map<string, TradeEntry[]>();
@@ -403,32 +428,7 @@ export function buildSubPeriodBreakdown(
   let subtitle = 'Rekap terperinci dalam rentang aktif';
   let colName = 'Sub-Periode';
 
-  if (range.type === 'daily') {
-    title = 'Rekap Per Sesi Market (Hari Dipilih)';
-    subtitle = `Distribusi performa XAUUSD pada ${formatDateID(anchorDate)}`;
-    colName = 'Sesi Market';
-    for (const s of ['Asia', 'London', 'New York', 'Overlap']) {
-      groups.set(s, []);
-    }
-    for (const t of periodTrades) {
-      const key = t.session || 'New York';
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(t);
-    }
-  } else if (range.type === 'weekly') {
-    title = 'Rekap Harian dalam Minggu Ini';
-    subtitle = 'Perbandingan performa Senin s/d Minggu';
-    colName = 'Hari / Tanggal';
-    const wb = getWeekBounds(anchorDate);
-    for (let i = 0; i < 7; i++) {
-      const dStr = addDays(wb.start, i);
-      const d = parseLocalDate(dStr);
-      groups.set(
-        `${DAY_NAMES_SHORT[d.getDay()]}, ${formatDateID(dStr)}`,
-        periodTrades.filter((t) => t.date === dStr),
-      );
-    }
-  } else if (range.type === 'monthly') {
+  if (range.type === 'monthly') {
     title = 'Rekap Mingguan dalam Bulan Ini';
     subtitle = `Rincian minggu per minggu di ${formatMonthID(anchorMonth)}`;
     colName = 'Minggu';
@@ -437,6 +437,54 @@ export function buildSubPeriodBreakdown(
       const day = Number(t.date.slice(8, 10));
       const weekIdx = Math.min(5, Math.ceil(day / 7));
       groups.get(`Minggu ke-${weekIdx}`)!.push(t);
+    }
+  } else if (range.type === 'custom' && range.start && range.end) {
+    if (range.start === range.end) {
+      title = 'Rekap Per Sesi Market (Tanggal Dipilih)';
+      subtitle = `Distribusi performa XAUUSD pada ${formatDateID(range.start)}`;
+      colName = 'Sesi Market';
+      for (const s of ['Asia', 'London', 'New York', 'Overlap']) {
+        groups.set(s, []);
+      }
+      for (const t of periodTrades) {
+        const key = t.session || 'New York';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(t);
+      }
+    } else {
+      const startDt = parseLocalDate(range.start);
+      const endDt = parseLocalDate(range.end);
+      const totalDays = Math.max(
+        1,
+        Math.round((endDt.getTime() - startDt.getTime()) / (1000 * 60 * 60 * 24)) + 1,
+      );
+
+      if (totalDays <= 31) {
+        title = 'Rekap Harian (Rentang Custom)';
+        subtitle = `Rincian hari trading (Senin–Jumat) ${formatDateID(range.start)} – ${formatDateID(range.end)}`;
+        colName = 'Tanggal';
+        for (let i = 0; i < totalDays; i++) {
+          const dStr = addDays(range.start, i);
+          if (!isTradingDay(dStr)) continue;
+          const d = parseLocalDate(dStr);
+          groups.set(
+            `${DAY_NAMES_SHORT[d.getDay()]}, ${formatDateID(dStr)}`,
+            periodTrades.filter((t) => t.date === dStr),
+          );
+        }
+      } else {
+        title = 'Rekap Bulanan (Rentang Custom)';
+        subtitle = `Rincian ${formatDateID(range.start)} – ${formatDateID(range.end)}`;
+        colName = 'Bulan';
+        const sortedDesc = [...periodTrades].sort((a, b) =>
+          b.date.localeCompare(a.date),
+        );
+        for (const t of sortedDesc) {
+          const mKey = t.date.slice(0, 7);
+          if (!groups.has(mKey)) groups.set(mKey, []);
+          groups.get(mKey)!.push(t);
+        }
+      }
     }
   } else {
     title = 'Rekap Bulanan (Semua Waktu)';
@@ -454,9 +502,10 @@ export function buildSubPeriodBreakdown(
 
   const rows: SubPeriodRow[] = [];
   for (const [key, list] of groups.entries()) {
+    const isMonthKey = /^\d{4}-\d{2}$/.test(key);
     rows.push({
       key,
-      label: range.type === 'all' ? formatMonthID(key) : key,
+      label: isMonthKey ? formatMonthID(key) : key,
       metrics: computeMetrics(list),
     });
   }
@@ -569,7 +618,7 @@ export function parseAndValidateImport(rawText: string): ParsedBackupPayload {
             ? Number(t.exit)
             : null,
         pnl: Number(t.pnl) || 0,
-        setup: typeof t.setup === 'string' && t.setup.trim() ? t.setup.trim() : 'Umum',
+        setup: normalizeTradeSetup(t.setup),
         emotion: typeof t.emotion === 'string' && t.emotion.trim() ? t.emotion.trim() : 'Disiplin Sesuai Plan',
         notes: typeof t.notes === 'string' ? t.notes : '',
       };
@@ -615,14 +664,35 @@ export function mergeOrReplaceState(
   };
 }
 
-export function createDemoState(now = new Date()): AppState {
-  const today = toLocalDateStr(now);
-  const monthPrefix = toLocalMonthStr(now);
-  const dayNum = now.getDate();
+function getMonthWeekdaysUpTo(monthStr: string, maxDay: number): string[] {
+  const [y, m] = monthStr.split('-').map(Number);
+  const daysInMonth = new Date(y, m || 1, 0).getDate();
+  const limit = Math.min(daysInMonth, Math.max(1, maxDay));
+  const result: string[] = [];
+  for (let d = 1; d <= limit; d++) {
+    const dateStr = `${monthStr}-${pad2(d)}`;
+    if (isTradingDay(dateStr)) result.push(dateStr);
+  }
+  if (result.length === 0) {
+    // Month starts on weekend and maxDay < 3: fall back to first weekday of month
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${monthStr}-${pad2(d)}`;
+      if (isTradingDay(dateStr)) {
+        result.push(dateStr);
+        break;
+      }
+    }
+  }
+  return result;
+}
 
-  const makeDay = (offsetBack: number) => {
-    const target = Math.max(1, dayNum - offsetBack);
-    return `${monthPrefix}-${pad2(target)}`;
+export function createDemoState(now = new Date()): AppState {
+  const monthPrefix = toLocalMonthStr(now);
+  const availableWeekdays = getMonthWeekdaysUpTo(monthPrefix, now.getDate());
+  const pickTradingDay = (idxFromEnd: number) => {
+    if (availableWeekdays.length === 0) return getLatestTradingDateStr(now);
+    const pos = Math.max(0, availableWeekdays.length - 1 - idxFromEnd);
+    return availableWeekdays[pos];
   };
 
   // Current month net PnL = -3.850.000 vs 5.000.000 limit (77% -> triggers approaching warning immediately)
@@ -630,7 +700,7 @@ export function createDemoState(now = new Date()): AppState {
     {
       id: 'demo_tr_01',
       pair: 'XAUUSD',
-      date: makeDay(12),
+      date: pickTradingDay(7),
       time: '14:30',
       direction: 'BUY',
       lot: 0.05,
@@ -638,14 +708,14 @@ export function createDemoState(now = new Date()): AppState {
       entry: 2632.4,
       exit: 2641.2,
       pnl: 1150000,
-      setup: 'SMC / Order Block',
+      setup: 'Supply & Demand',
       emotion: 'Disiplin Sesuai Plan',
-      notes: 'Sweep liquidity sesi Asia lalu retest OB M15, TP1 & TP2 tercapai bersih.',
+      notes: 'Sweep liquidity sesi Asia lalu retest area demand M15, TP1 & TP2 tercapai bersih.',
     },
     {
       id: 'demo_tr_02',
       pair: 'XAUUSD',
-      date: makeDay(10),
+      date: pickTradingDay(6),
       time: '20:15',
       direction: 'SELL',
       lot: 0.08,
@@ -660,7 +730,7 @@ export function createDemoState(now = new Date()): AppState {
     {
       id: 'demo_tr_03',
       pair: 'XAUUSD',
-      date: makeDay(8),
+      date: pickTradingDay(5),
       time: '19:45',
       direction: 'BUY',
       lot: 0.05,
@@ -668,14 +738,14 @@ export function createDemoState(now = new Date()): AppState {
       entry: 2644.1,
       exit: 2652.8,
       pnl: 950000,
-      setup: 'Breakout & Retest',
+      setup: 'Breakout',
       emotion: 'Tenang & Sabar',
       notes: 'Break struktur H1 dan retest mulus di sesi overlap London-New York.',
     },
     {
       id: 'demo_tr_04',
       pair: 'XAUUSD',
-      date: makeDay(6),
+      date: pickTradingDay(4),
       time: '21:10',
       direction: 'SELL',
       lot: 0.1,
@@ -683,14 +753,14 @@ export function createDemoState(now = new Date()): AppState {
       entry: 2668.2,
       exit: 2679.0,
       pnl: -1950000,
-      setup: 'Scalping News (NFP/CPI)',
+      setup: 'Breakout',
       emotion: 'Revenge Trade',
       notes: 'Kesalahan overlot karena ingin cepat menutup loss sebelumnya. Evaluasi: patuhi max lot 0.05.',
     },
     {
       id: 'demo_tr_05',
       pair: 'XAUUSD',
-      date: makeDay(4),
+      date: pickTradingDay(3),
       time: '10:20',
       direction: 'BUY',
       lot: 0.04,
@@ -698,14 +768,14 @@ export function createDemoState(now = new Date()): AppState {
       entry: 2648.0,
       exit: 2653.5,
       pnl: 550000,
-      setup: 'SNR / Trendline',
+      setup: 'Supply & Demand',
       emotion: 'Disiplin Sesuai Plan',
-      notes: 'Bounce support harian, lot kecil dan eksekusi tenang.',
+      notes: 'Bounce area demand harian, lot kecil dan eksekusi tenang.',
     },
     {
       id: 'demo_tr_06',
       pair: 'XAUUSD',
-      date: makeDay(2),
+      date: pickTradingDay(2),
       time: '15:40',
       direction: 'SELL',
       lot: 0.06,
@@ -713,14 +783,14 @@ export function createDemoState(now = new Date()): AppState {
       entry: 2671.3,
       exit: 2681.5,
       pnl: -1550000,
-      setup: 'Liquidity Sweep',
+      setup: 'Breakout',
       emotion: 'Overlot / Terlalu Agresif',
-      notes: 'SL tersentuh akibat spike sesi London open.',
+      notes: 'SL tersentuh akibat false breakout saat sesi London open.',
     },
     {
       id: 'demo_tr_07',
       pair: 'XAUUSD',
-      date: makeDay(1),
+      date: pickTradingDay(1),
       time: '19:20',
       direction: 'BUY',
       lot: 0.05,
@@ -728,14 +798,14 @@ export function createDemoState(now = new Date()): AppState {
       entry: 2659.0,
       exit: 2659.1,
       pnl: 0,
-      setup: 'SMC / Order Block',
+      setup: 'Supply & Demand',
       emotion: 'Ragu-ragu / Close Terlalu Cepat',
       notes: 'Geser SL ke BEP karena ragu menjelang pidato The Fed.',
     },
     {
       id: 'demo_tr_08',
       pair: 'XAUUSD',
-      date: today,
+      date: pickTradingDay(0),
       time: '15:10',
       direction: 'SELL',
       lot: 0.05,
@@ -750,11 +820,14 @@ export function createDemoState(now = new Date()): AppState {
   ];
 
   const prevMonth = addMonths(monthPrefix, -1);
+  const prevMonthWeekdays = getMonthWeekdaysUpTo(prevMonth, 28);
+  const prevTradeDate1 = prevMonthWeekdays[Math.min(9, prevMonthWeekdays.length - 1)] || `${prevMonth}-14`;
+  const prevTradeDate2 = prevMonthWeekdays[Math.min(14, prevMonthWeekdays.length - 1)] || `${prevMonth}-21`;
   sampleTrades.push(
     {
       id: 'demo_tr_09',
       pair: 'XAUUSD',
-      date: `${prevMonth}-14`,
+      date: prevTradeDate1,
       time: '20:00',
       direction: 'BUY',
       lot: 0.05,
@@ -762,14 +835,14 @@ export function createDemoState(now = new Date()): AppState {
       entry: 2590.0,
       exit: 2608.0,
       pnl: 2100000,
-      setup: 'Breakout & Retest',
+      setup: 'Breakout',
       emotion: 'Disiplin Sesuai Plan',
-      notes: 'Trend following solid di sesi New York.',
+      notes: 'Trend following breakout solid di sesi New York.',
     },
     {
       id: 'demo_tr_10',
       pair: 'XAUUSD',
-      date: `${prevMonth}-21`,
+      date: prevTradeDate2,
       time: '15:30',
       direction: 'SELL',
       lot: 0.05,
@@ -777,7 +850,7 @@ export function createDemoState(now = new Date()): AppState {
       entry: 2615.5,
       exit: 2606.0,
       pnl: 1250000,
-      setup: 'SMC / Order Block',
+      setup: 'Supply & Demand',
       emotion: 'Tenang & Sabar',
       notes: 'Rejection clean dari supply H4.',
     },
@@ -795,10 +868,7 @@ export function buildMonthlyCalendarGrid(
   monthStr: string,
 ): CalendarMonthData {
   const [year, month] = monthStr.split('-').map(Number);
-  const firstDay = new Date(year, (month || 1) - 1, 1);
   const daysInMonth = new Date(year, month || 1, 0).getDate();
-  // Monday=0 .. Sunday=6
-  const leadingEmptyCount = (firstDay.getDay() + 6) % 7;
 
   const dayMap = new Map<string, TradeEntry[]>();
   for (const t of trades) {
@@ -819,6 +889,9 @@ export function buildMonthlyCalendarGrid(
 
   for (let d = 1; d <= daysInMonth; d++) {
     const date = `${monthStr}-${pad2(d)}`;
+    // Exclude Saturday (6) and Sunday (0) because XAUUSD market is closed
+    if (!isTradingDay(date)) continue;
+
     const dayTrades = sortTradesChronological(dayMap.get(date) || []);
     let netPnL = 0;
     let wins = 0;
@@ -854,6 +927,10 @@ export function buildMonthlyCalendarGrid(
       trades: dayTrades,
     });
   }
+
+  // Monday=0 .. Friday=4 aligned with the first weekday of the month
+  const leadingEmptyCount =
+    days.length > 0 ? (parseLocalDate(days[0].date).getDay() + 6) % 7 : 0;
 
   return {
     monthStr,

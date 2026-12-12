@@ -166,6 +166,20 @@ export function RiskBanner({ risk, onOpenSettings }: RiskBannerProps) {
             Terpakai: {risk.pctUsed.toFixed(1)}% · Ambang Peringatan: {risk.warningThresholdPct}%
           </span>
         </div>
+
+        <div
+          data-testid="risk-discipline-quote"
+          className={`mt-3 rounded-lg border px-3.5 py-2.5 text-xs font-medium leading-relaxed ${
+            isExceeded
+              ? 'border-red-500/35 bg-red-950/40 text-red-200'
+              : isApproaching
+                ? 'border-orange-500/35 bg-orange-950/35 text-orange-200'
+                : 'border-emerald-500/25 bg-emerald-950/25 text-emerald-200'
+          }`}
+        >
+          <span className="font-bold text-amber-300">Pengingat Disiplin:</span>{' '}
+          Jaga risiko Anda — ingat, cari uang itu susah. Tetap disiplin mengikuti trading plan, batasi lot, dan berhenti sejenak jika emosi mulai tidak tenang.
+        </div>
       </div>
     </section>
   );

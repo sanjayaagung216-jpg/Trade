@@ -9,6 +9,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Image as ImageIcon,
   Menu,
   Plus,
   RotateCcw,
@@ -36,7 +37,6 @@ import { playStopAlertBeep } from './utils/soundAlert';
 import {
   DEFAULT_SETTINGS,
   STORAGE_KEY,
-  addDays,
   addMonths,
   buildCsvContent,
   buildSubPeriodBreakdown,
@@ -46,7 +46,9 @@ import {
   filterTradesByPeriod,
   formatCompactIDR,
   formatIDR,
+  getLatestTradingDateStr,
   getPeriodRange,
+  isTradingDay,
   mergeOrReplaceState,
   type ParsedBackupPayload,
   toLocalDateStr,
@@ -74,8 +76,15 @@ function loadInitialState(): AppState {
       return demo;
     }
     const parsed = JSON.parse(raw);
+    const parsedTrades: TradeEntry[] = Array.isArray(parsed.trades) ? parsed.trades : [];
+    const isDemo = Boolean(parsed.isDemoData);
+    if (isDemo && parsedTrades.some((t) => !isTradingDay(t.date))) {
+      const freshDemo = createDemoState();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(freshDemo));
+      return freshDemo;
+    }
     return {
-      isDemoData: Boolean(parsed.isDemoData),
+      isDemoData: isDemo,
       settings: {
         monthlyLossLimit:
           Number(parsed.settings?.monthlyLossLimit) ||
@@ -87,7 +96,7 @@ function loadInitialState(): AppState {
           parsed.settings?.lossCalcMode === 'gross' ? 'gross' : 'net',
         initialCapital: Number(parsed.settings?.initialCapital) || 0,
       },
-      trades: Array.isArray(parsed.trades) ? parsed.trades : [],
+      trades: parsedTrades,
     };
   } catch {
     return createDemoState();
@@ -96,12 +105,15 @@ function loadInitialState(): AppState {
 
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadInitialState());
-  const [period, setPeriod] = useState<PeriodType>('daily');
-  const [anchorDate, setAnchorDate] = useState<string>(() =>
-    toLocalDateStr(new Date()),
-  );
+  const [period, setPeriod] = useState<PeriodType>('monthly');
   const [anchorMonth, setAnchorMonth] = useState<string>(() =>
     toLocalMonthStr(new Date()),
+  );
+  const [customStart, setCustomStart] = useState<string>(
+    () => `${toLocalMonthStr(new Date())}-01`,
+  );
+  const [customEnd, setCustomEnd] = useState<string>(() =>
+    toLocalDateStr(new Date()),
   );
   const [donutMode, setDonutMode] = useState<'result' | 'session'>('result');
   const [filters, setFilters] = useState<JournalFilters>({
@@ -138,13 +150,12 @@ export default function App() {
 
   const currentMonth = toLocalMonthStr(new Date());
   const risk = evaluateMonthlyRisk(state.trades, state.settings, currentMonth);
-  const range = getPeriodRange(period, anchorDate, anchorMonth);
+  const range = getPeriodRange(period, anchorMonth, customStart, customEnd);
   const periodTrades = filterTradesByPeriod(state.trades, range);
   const metrics = computeMetrics(periodTrades);
   const breakdown = buildSubPeriodBreakdown(
     range,
     periodTrades,
-    anchorDate,
     anchorMonth,
   );
 
@@ -234,6 +245,19 @@ export default function App() {
     }
   };
 
+  const handleExportImage = async () => {
+    try {
+      const { exportTradingRecapImage } = await import('./utils/imageExport');
+      const fileName = await exportTradingRecapImage({
+        trades: state.trades,
+        monthStr: anchorMonth,
+      });
+      addToast(`Gambar kalender (${fileName}) berhasil diunduh.`, 'success');
+    } catch {
+      addToast('Gagal membuat gambar kalender. Silakan coba lagi.', 'error');
+    }
+  };
+
   const handleExportJSON = () => {
     const exportObj = {
       app: 'XAUUSD_PRO_RECAP',
@@ -302,21 +326,19 @@ export default function App() {
   };
 
   const handlePrevPeriod = () => {
-    if (period === 'daily') setAnchorDate((d) => addDays(d, -1));
-    else if (period === 'weekly') setAnchorDate((d) => addDays(d, -7));
-    else if (period === 'monthly') setAnchorMonth((m) => addMonths(m, -1));
+    if (period === 'monthly') setAnchorMonth((m) => addMonths(m, -1));
   };
 
   const handleNextPeriod = () => {
-    if (period === 'daily') setAnchorDate((d) => addDays(d, 1));
-    else if (period === 'weekly') setAnchorDate((d) => addDays(d, 7));
-    else if (period === 'monthly') setAnchorMonth((m) => addMonths(m, 1));
+    if (period === 'monthly') setAnchorMonth((m) => addMonths(m, 1));
   };
 
   const handleTodayPeriod = () => {
     const now = new Date();
-    setAnchorDate(toLocalDateStr(now));
-    setAnchorMonth(toLocalMonthStr(now));
+    const curMonth = toLocalMonthStr(now);
+    setAnchorMonth(curMonth);
+    setCustomStart(`${curMonth}-01`);
+    setCustomEnd(toLocalDateStr(now));
   };
 
   const scrollToSection = (id: string) => {
@@ -442,7 +464,7 @@ export default function App() {
           </button>
         </nav>
 
-        <div className="border-t border-slate-800 p-4 space-y-2.5">
+        <div className="border-t border-slate-800 p-4 space-y-2">
           <div className="text-xs font-semibold text-slate-400">
             Aksi Cepat Laporan
           </div>
@@ -453,6 +475,14 @@ export default function App() {
           >
             <FileText className="h-3.5 w-3.5 text-amber-400" />
             Ekspor Laporan PDF
+          </button>
+          <button
+            type="button"
+            onClick={handleExportImage}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-2 text-xs font-semibold text-slate-100 hover:border-emerald-500/60 hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+            Gambar Kalender (HP)
           </button>
           <button
             type="button"
@@ -547,6 +577,17 @@ export default function App() {
                 <FileText className="h-3.5 w-3.5 text-amber-400" />
                 Ekspor PDF
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  handleExportImage();
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-2 text-xs font-semibold text-slate-100"
+              >
+                <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+                Gambar Kalender (HP)
+              </button>
             </div>
           </div>
         </div>
@@ -571,12 +612,20 @@ export default function App() {
               </span>
               <span aria-hidden="true" className="hidden sm:inline">/</span>
               <span className="hidden sm:inline truncate">
-                Rekap Harian, Mingguan &amp; Bulanan
+                Rekap Bulanan, Custom &amp; Semua Waktu
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportImage}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#111827] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-500/60 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+              Ekspor Gambar
+            </button>
             <button
               type="button"
               onClick={handleExportPDF}
@@ -631,13 +680,12 @@ export default function App() {
             <div
               role="tablist"
               aria-label="Pilih Periode Rekap"
-              className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-[#0d1320] p-1 sm:inline-flex sm:flex-wrap"
+              className="grid grid-cols-3 gap-1 rounded-lg border border-slate-800 bg-[#0d1320] p-1 sm:inline-flex sm:flex-wrap"
             >
               {(
                 [
-                  { id: 'daily', label: 'Harian' },
-                  { id: 'weekly', label: 'Mingguan' },
                   { id: 'monthly', label: 'Bulanan' },
+                  { id: 'custom', label: 'Custom' },
                   { id: 'all', label: 'Semua Waktu' },
                 ] as const
               ).map((tab) => (
@@ -659,60 +707,71 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handlePrevPeriod}
-                disabled={period === 'all'}
-                aria-label="Periode sebelumnya"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1a2234] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Prev
-              </button>
-
-              {(period === 'daily' || period === 'weekly') && (
-                <input
-                  type="date"
-                  aria-label="Pilih tanggal referensi periode"
-                  value={anchorDate}
-                  onChange={(e) => {
-                    if (e.target.value) setAnchorDate(e.target.value);
-                  }}
-                  className="rounded-lg border border-slate-700 bg-[#0d1320] px-2.5 py-1.5 font-mono-num text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
-                />
-              )}
-
               {period === 'monthly' && (
-                <input
-                  type="month"
-                  aria-label="Pilih bulan rekap"
-                  value={anchorMonth}
-                  onChange={(e) => {
-                    if (e.target.value) setAnchorMonth(e.target.value);
-                  }}
-                  className="rounded-lg border border-slate-700 bg-[#0d1320] px-2.5 py-1.5 font-mono-num text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
-                />
+                <>
+                  <button
+                    type="button"
+                    onClick={handlePrevPeriod}
+                    aria-label="Bulan sebelumnya"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1a2234] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Prev
+                  </button>
+                  <input
+                    type="month"
+                    aria-label="Pilih bulan rekap"
+                    value={anchorMonth}
+                    onChange={(e) => {
+                      if (e.target.value) setAnchorMonth(e.target.value);
+                    }}
+                    className="rounded-lg border border-slate-700 bg-[#0d1320] px-2.5 py-1.5 font-mono-num text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleNextPeriod}
+                    aria-label="Bulan berikutnya"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1a2234] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Next
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </>
               )}
 
-              <button
-                type="button"
-                onClick={handleNextPeriod}
-                disabled={period === 'all'}
-                aria-label="Periode berikutnya"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#1a2234] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Next
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              {period === 'custom' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="date"
+                    aria-label="Tanggal mulai periode custom"
+                    value={customStart}
+                    onChange={(e) => {
+                      if (e.target.value) setCustomStart(e.target.value);
+                    }}
+                    className="rounded-lg border border-slate-700 bg-[#0d1320] px-2.5 py-1.5 font-mono-num text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                  />
+                  <span className="text-xs text-slate-400">s/d</span>
+                  <input
+                    type="date"
+                    aria-label="Tanggal akhir periode custom"
+                    value={customEnd}
+                    onChange={(e) => {
+                      if (e.target.value) setCustomEnd(e.target.value);
+                    }}
+                    className="rounded-lg border border-slate-700 bg-[#0d1320] px-2.5 py-1.5 font-mono-num text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+              )}
 
-              <button
-                type="button"
-                onClick={handleTodayPeriod}
-                disabled={period === 'all'}
-                className="rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Saat Ini
-              </button>
+              {period !== 'all' && (
+                <button
+                  type="button"
+                  onClick={handleTodayPeriod}
+                  className="rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Bulan Ini
+                </button>
+              )}
 
               <span
                 data-testid="active-period-label"
@@ -851,18 +910,14 @@ export default function App() {
           {/* 3B. Monthly Calendar Recap Grid */}
           <MonthlyCalendarRecap
             trades={state.trades}
-            monthStr={period === 'monthly' ? anchorMonth : anchorDate.slice(0, 7)}
+            monthStr={anchorMonth}
             onChangeMonth={(nextMonth) => {
               setAnchorMonth(nextMonth);
-              setAnchorDate(
-                nextMonth === currentMonth
-                  ? toLocalDateStr(new Date())
-                  : `${nextMonth}-01`,
-              );
             }}
             onOpenDayRecap={(date) => {
-              setPeriod('daily');
-              setAnchorDate(date);
+              setPeriod('custom');
+              setCustomStart(date);
+              setCustomEnd(date);
               setAnchorMonth(date.slice(0, 7));
               scrollToSection('overview-section');
             }}
@@ -876,6 +931,7 @@ export default function App() {
               setCustomTradeDate(null);
               setTradeModalOpen(true);
             }}
+            onExportImage={handleExportImage}
           />
 
           {/* 4. Interactive Charts & Breakdown */}
@@ -884,7 +940,6 @@ export default function App() {
             range={range}
             periodTrades={periodTrades}
             metrics={metrics}
-            anchorDate={anchorDate}
             anchorMonth={anchorMonth}
             donutMode={donutMode}
             onChangeDonutMode={setDonutMode}
@@ -932,6 +987,14 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportImage}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                Ekspor Gambar Kalender (.png)
+              </button>
               <button
                 type="button"
                 onClick={handleExportPDF}
@@ -988,10 +1051,7 @@ export default function App() {
       <TradeModal
         open={tradeModalOpen}
         editingTrade={editingTrade}
-        defaultDate={
-          customTradeDate ||
-          (period === 'daily' ? anchorDate : toLocalDateStr(new Date()))
-        }
+        defaultDate={customTradeDate || getLatestTradingDateStr()}
         isStopWarningActive={risk.status === 'EXCEEDED'}
         onClose={() => {
           setTradeModalOpen(false);

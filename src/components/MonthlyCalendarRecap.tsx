@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Image as ImageIcon, Plus } from 'lucide-react';
 import type { TradeEntry } from '../types/trading';
 import {
   addMonths,
@@ -19,9 +19,10 @@ interface MonthlyCalendarRecapProps {
   onOpenDayRecap: (date: string) => void;
   onAddTradeForDate: (date: string) => void;
   onEditTrade: (trade: TradeEntry) => void;
+  onExportImage?: () => void;
 }
 
-const WEEKDAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+const WEEKDAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum'];
 
 export function MonthlyCalendarRecap({
   trades,
@@ -30,6 +31,7 @@ export function MonthlyCalendarRecap({
   onOpenDayRecap,
   onAddTradeForDate,
   onEditTrade,
+  onExportImage,
 }: MonthlyCalendarRecapProps) {
   const todayStr = toLocalDateStr(new Date());
   const currentMonthStr = toLocalMonthStr(new Date());
@@ -55,7 +57,7 @@ export function MonthlyCalendarRecap({
             Kalender Rekap Bulanan (P&amp;L Harian)
           </h3>
           <p className="text-xs text-slate-400">
-            Ringkasan profit, loss, dan frekuensi eksekusi per tanggal · Klik tanggal untuk detail
+            Ringkasan profit, loss, dan frekuensi eksekusi (Senin–Jumat) · Klik tanggal untuk detail
           </p>
         </div>
 
@@ -123,14 +125,24 @@ export function MonthlyCalendarRecap({
                 Bulan Ini
               </button>
             )}
+            {onExportImage && (
+              <button
+                type="button"
+                onClick={onExportImage}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 whitespace-nowrap cursor-pointer"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                Ekspor Gambar
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      {/* 7-Column Calendar Grid (Monday -> Sunday, horizontally scrollable only on narrow phones) */}
+      {/* 5-Column Trading Calendar Grid (Monday -> Friday, excluding weekend) */}
       <div className="overflow-x-auto pb-1">
-        <div className="min-w-[660px]">
-          <div className="grid grid-cols-7 gap-2 pb-2 text-center text-xs font-semibold text-slate-400">
+        <div className="min-w-[480px]">
+          <div className="grid grid-cols-5 gap-2 pb-2 text-center text-xs font-semibold text-slate-400">
             {WEEKDAY_HEADERS.map((dayName) => (
               <div key={dayName}>{dayName}</div>
             ))}
@@ -138,7 +150,7 @@ export function MonthlyCalendarRecap({
 
           <div
             data-testid="calendar-grid"
-            className="grid grid-cols-7 gap-2"
+            className="grid grid-cols-5 gap-2"
           >
             {Array.from({ length: calendar.leadingEmptyCount }).map((_, idx) => (
               <div
@@ -268,7 +280,7 @@ export function MonthlyCalendarRecap({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1a2234] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
               >
                 <CalendarDays className="h-3.5 w-3.5 text-amber-400" />
-                Fokuskan Rekap Harian
+                Fokuskan Rekap Tanggal Ini
               </button>
               <button
                 type="button"
