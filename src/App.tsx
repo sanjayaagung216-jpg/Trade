@@ -226,14 +226,17 @@ export default function App() {
 
   const checkRiskAfterMutation = (nextTrades: TradeEntry[], nextSettings: RiskSettings) => {
     const nextRisk = evaluateMonthlyRisk(nextTrades, nextSettings, currentMonth);
-    if (nextRisk.status === 'EXCEEDED') {
+    if (nextRisk.alertLevel === 'RED') {
       setStopAlertOpen(true);
       playStopAlertBeep();
-    } else if (nextRisk.status === 'APPROACHING') {
-      addToast(
-        `Peringatan: Kerugian bulan ini sudah ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal!`,
-        'warn',
-      );
+    } else if (nextRisk.alertLevel === 'YELLOW') {
+      const message =
+        nextRisk.primaryReason === 'PROFIT_1TO1_CAUTION'
+          ? 'Peringatan Kuning: Anda sudah profit 1:1 dan baru terkena 1x loss. Hati-hati, 1x loss lagi memicu peringatan merah!'
+          : nextRisk.primaryReason === 'LOSS_40_YELLOW'
+            ? `Peringatan Kuning: Loss sudah menggerus ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal bulanan (ambang 40%).`
+            : `Peringatan Kuning: Kerugian bulan ini sudah ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal!`;
+      addToast(message, 'warn');
     }
   };
 
@@ -1185,7 +1188,14 @@ export default function App() {
         open={tradeModalOpen}
         editingTrade={editingTrade}
         defaultDate={customTradeDate || getLatestTradingDateStr()}
-        isStopWarningActive={currentMonthRisk.status === 'EXCEEDED'}
+        isStopWarningActive={currentMonthRisk.alertLevel === 'RED'}
+        riskWarningMessage={
+          currentMonthRisk.primaryReason === 'PROFIT_1TO1_RED'
+            ? `Target profit 1:1 sudah tercapai namun terkena ${currentMonthRisk.lossesAfterProfit1to1}x loss setelahnya. Disarankan berhenti trading sementara untuk mengamankan profit.`
+            : currentMonthRisk.primaryReason === 'LOSS_60_RED'
+              ? `Loss bulan ini sudah menggerus ${currentMonthRisk.pctUsed.toFixed(1)}% dari batas maksimal (ambang merah 60%). Disarankan berhenti entry XAUUSD.`
+              : 'Loss bulan ini sudah mencapai atau melewati batas maksimal Anda. Disarankan berhenti entry XAUUSD di bulan ini.'
+        }
         onClose={() => {
           setTradeModalOpen(false);
           setEditingTrade(null);
@@ -1243,7 +1253,7 @@ export default function App() {
               toast.type === 'success'
                 ? 'border-emerald-500/40 bg-[#111827] text-emerald-300'
                 : toast.type === 'warn'
-                  ? 'border-orange-500/50 bg-[#111827] text-orange-300'
+                  ? 'border-yellow-400/60 bg-[#111827] text-yellow-200'
                   : 'border-red-500/50 bg-[#111827] text-red-300'
             }`}
           >

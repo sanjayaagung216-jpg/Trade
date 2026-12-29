@@ -68,39 +68,109 @@ test('getWeekBounds computes Monday to Sunday accurately across month boundaries
   assert.equal(addMonths('2026-01', -1), '2025-12');
 });
 
-test('evaluateMonthlyRisk transitions SAFE -> APPROACHING -> EXCEEDED in net and gross modes', () => {
-  const trades: TradeEntry[] = [
+test('evaluateMonthlyRisk enforces 40% yellow, 60% red, 100% exceeded, and custom threshold rules', () => {
+  const baseTrades: TradeEntry[] = [
     makeTrade({ id: '1', date: '2026-11-02', pnl: 1000000 }),
-    makeTrade({ id: '2', date: '2026-11-05', pnl: -3000000 }),
+    makeTrade({ id: '2', date: '2026-11-05', pnl: -2500000 }),
     makeTrade({ id: '3', date: '2026-10-20', pnl: -9000000 }), // previous month must be ignored
   ];
 
-  // Net loss = 2.000.000 / 5.000.000 = 40% -> SAFE
-  const netSafe = evaluateMonthlyRisk(trades, sampleSettings, '2026-11');
+  // Net loss = 1.500.000 / 5.000.000 = 30% -> SAFE (warningThresholdPct = 75)
+  const netSafe = evaluateMonthlyRisk(baseTrades, sampleSettings, '2026-11');
   assert.equal(netSafe.status, 'SAFE');
-  assert.equal(netSafe.usedLoss, 2000000);
-  assert.equal(netSafe.remaining, 3000000);
+  assert.equal(netSafe.alertLevel, 'NONE');
+  assert.equal(netSafe.primaryReason, 'SAFE');
+  assert.equal(netSafe.usedLoss, 1500000);
+  assert.equal(netSafe.remaining, 3500000);
 
-  // Add -1.800.000 -> Net loss = 3.800.000 (76% >= 75%) -> APPROACHING
-  const approachingTrades = [...trades, makeTrade({ id: '4', date: '2026-11-10', pnl: -1800000 })];
-  const netWarn = evaluateMonthlyRisk(approachingTrades, sampleSettings, '2026-11');
-  assert.equal(netWarn.status, 'APPROACHING');
-  assert.equal(Math.round(netWarn.pctUsed), 76);
+  // Custom threshold 30% triggers YELLOW at 30%
+  const customWarn = evaluateMonthlyRisk(
+    baseTrades,
+    { ...sampleSettings, warningThresholdPct: 30 },
+    '2026-11',
+  );
+  assert.equal(customWarn.alertLevel, 'YELLOW');
+  assert.equal(customWarn.primaryReason, 'CUSTOM_THRESHOLD_YELLOW');
 
-  // Add -1.500.000 -> Net loss = 5.300.000 (106% >= 100%) -> EXCEEDED
-  const exceededTrades = [...approachingTrades, makeTrade({ id: '5', date: '2026-11-12', pnl: -1500000 })];
+  // Net loss = 2.000.000 / 5.000.000 = 40% -> YELLOW (LOSS_40_YELLOW)
+  const yellowTrades = [...baseTrades, makeTrade({ id: '4', date: '2026-11-08', pnl: -500000 })];
+  const netYellow = evaluateMonthlyRisk(yellowTrades, sampleSettings, '2026-11');
+  assert.equal(netYellow.status, 'APPROACHING');
+  assert.equal(netYellow.alertLevel, 'YELLOW');
+  assert.equal(netYellow.primaryReason, 'LOSS_40_YELLOW');
+  assert.equal(Math.round(netYellow.pctUsed), 40);
+
+  // Net loss = 3.000.000 / 5.000.000 = 60% -> RED (LOSS_60_RED)
+  const redTrades = [...yellowTrades, makeTrade({ id: '5', date: '2026-11-10', pnl: -1000000 })];
+  const netRed = evaluateMonthlyRisk(redTrades, sampleSettings, '2026-11');
+  assert.equal(netRed.status, 'APPROACHING');
+  assert.equal(netRed.alertLevel, 'RED');
+  assert.equal(netRed.primaryReason, 'LOSS_60_RED');
+  assert.equal(Math.round(netRed.pctUsed), 60);
+
+  // Net loss = 5.000.000 / 5.000.000 = 100% -> EXCEEDED (LOSS_EXCEEDED_100)
+  const exceededTrades = [...redTrades, makeTrade({ id: '6', date: '2026-11-12', pnl: -2000000 })];
   const netStop = evaluateMonthlyRisk(exceededTrades, sampleSettings, '2026-11');
   assert.equal(netStop.status, 'EXCEEDED');
+  assert.equal(netStop.alertLevel, 'RED');
+  assert.equal(netStop.primaryReason, 'LOSS_EXCEEDED_100');
   assert.equal(netStop.remaining, 0);
 
-  // Gross mode counts grossLoss (3.000.000 + 1.800.000 = 4.800.000 = 96%) ignoring the 1M win
+  // Gross mode counts grossLoss (2.5M + 0.5M + 1.0M = 4.0M = 80% >= 60%) ignoring the 1M win
   const grossEval = evaluateMonthlyRisk(
-    approachingTrades,
+    redTrades,
     { ...sampleSettings, lossCalcMode: 'gross' },
     '2026-11',
   );
-  assert.equal(grossEval.usedLoss, 4800000);
-  assert.equal(grossEval.status, 'APPROACHING');
+  assert.equal(grossEval.usedLoss, 4000000);
+  assert.equal(grossEval.alertLevel, 'RED');
+  assert.equal(grossEval.primaryReason, 'LOSS_60_RED');
+});
+
+test('evaluateMonthlyRisk enforces Profit 1:1 protection (1x loss yellow, 2x loss red) chronologically', () => {
+  const settings: RiskSettings = {
+    monthlyLossLimit: 2500000,
+    warningThresholdPct: 30,
+    lossCalcMode: 'net',
+    initialCapital: 10000000,
+  };
+
+  // Unsorted input: profit 1:1 reached on Nov 4 (+2.600.000 cumulative) after earlier small loss on Nov 2
+  const reachedZeroLossAfter: TradeEntry[] = [
+    makeTrade({ id: 'p2', date: '2026-11-04', time: '14:00', pnl: 3000000 }),
+    makeTrade({ id: 'p1', date: '2026-11-02', time: '10:00', pnl: -400000 }), // BEFORE hitting 1:1 -> must NOT count
+  ];
+  const eval0 = evaluateMonthlyRisk(reachedZeroLossAfter, settings, '2026-11');
+  assert.equal(eval0.hasReachedProfit1to1, true);
+  assert.equal(eval0.profit1to1ReachedDate, '2026-11-04');
+  assert.equal(eval0.lossesAfterProfit1to1, 0);
+  assert.equal(eval0.alertLevel, 'NONE');
+  assert.equal(eval0.primaryReason, 'SAFE');
+
+  // 1st loss after hitting 1:1 -> YELLOW caution
+  const oneLossAfter: TradeEntry[] = [
+    ...reachedZeroLossAfter,
+    makeTrade({ id: 'p3', date: '2026-11-05', time: '15:00', pnl: -300000 }),
+    makeTrade({ id: 'p4', date: '2026-11-06', time: '15:00', pnl: 0 }), // BEP does not count as loss
+  ];
+  const eval1 = evaluateMonthlyRisk(oneLossAfter, settings, '2026-11');
+  assert.equal(eval1.hasReachedProfit1to1, true);
+  assert.equal(eval1.lossesAfterProfit1to1, 1);
+  assert.equal(eval1.alertLevel, 'YELLOW');
+  assert.equal(eval1.primaryReason, 'PROFIT_1TO1_CAUTION');
+
+  // 2nd loss after hitting 1:1 (even with a winning trade in between) -> RED alert
+  const twoLossAfter: TradeEntry[] = [
+    ...oneLossAfter,
+    makeTrade({ id: 'p5', date: '2026-11-09', time: '14:00', pnl: 500000 }),
+    makeTrade({ id: 'p6', date: '2026-11-10', time: '19:00', pnl: -250000 }),
+  ];
+  const eval2 = evaluateMonthlyRisk(twoLossAfter, settings, '2026-11');
+  assert.equal(eval2.hasReachedProfit1to1, true);
+  assert.equal(eval2.lossesAfterProfit1to1, 2);
+  assert.equal(eval2.alertLevel, 'RED');
+  assert.equal(eval2.primaryReason, 'PROFIT_1TO1_RED');
+  assert.ok(eval2.netPnL > 0);
 });
 
 test('isTradingDay and getLatestTradingDateStr exclude Saturday and Sunday', () => {
@@ -114,11 +184,13 @@ test('isTradingDay and getLatestTradingDateStr exclude Saturday and Sunday', () 
   assert.equal(getLatestTradingDateStr(new Date(2026, 11, 10, 10, 0)), '2026-12-10'); // Thu -> Thu
 });
 
-test('demo state starts in APPROACHING warning state and uses Mon-Fri trading days only', () => {
+test('demo state starts in RED warning state (77% >= 60%) and uses Mon-Fri trading days only', () => {
   const demoSat = createDemoState(new Date(2026, 11, 12, 9, 0)); // Saturday Dec 12, 2026
   const risk = evaluateMonthlyRisk(demoSat.trades, demoSat.settings, '2026-12');
   assert.equal(risk.status, 'APPROACHING');
-  assert.ok(risk.pctUsed >= 75 && risk.pctUsed < 100);
+  assert.equal(risk.alertLevel, 'RED');
+  assert.equal(risk.primaryReason, 'LOSS_60_RED');
+  assert.ok(risk.pctUsed >= 60 && risk.pctUsed < 100);
   assert.ok(demoSat.trades.every((t) => isTradingDay(t.date)));
 
   const demoNov = createDemoState(new Date(2026, 10, 1, 9, 0)); // Sunday Nov 1, 2026

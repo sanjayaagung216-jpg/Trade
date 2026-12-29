@@ -8,7 +8,9 @@ import type {
   PeriodMetrics,
   PeriodRange,
   PeriodType,
+  RiskAlertLevel,
   RiskSettings,
+  RiskTriggerReason,
   SubPeriodRow,
   TradeEntry,
 } from '../types/trading';
@@ -33,6 +35,9 @@ export const DEFAULT_SETTINGS: RiskSettings = {
   lossCalcMode: 'net',
   initialCapital: 25000000,
 };
+
+export const LOSS_YELLOW_THRESHOLD_PCT = 40;
+export const LOSS_RED_THRESHOLD_PCT = 60;
 
 export const VALID_TRADE_SETUPS = ['Breakout', 'Supply & Demand'] as const;
 
@@ -138,17 +143,38 @@ export function evaluateMonthlyRisk(
   settings: RiskSettings,
   monthStr: string,
 ): MonthlyRiskEvaluation {
-  const monthTrades = trades.filter((t) => t.date.startsWith(monthStr));
+  const monthTrades = sortTradesChronological(
+    trades.filter((t) => t.date.startsWith(monthStr)),
+  );
+
+  const limit = Math.max(1, Number(settings.monthlyLossLimit) || 5000000);
+  const warningThresholdPct = Math.min(95, Math.max(30, Number(settings.warningThresholdPct) || 75));
 
   let netPnL = 0;
   let grossLoss = 0;
   let grossProfit = 0;
+  let runningNet = 0;
+  let peakNetPnL = 0;
+  let hasReachedProfit1to1 = false;
+  let profit1to1ReachedDate: string | null = null;
+  let lossesAfterProfit1to1 = 0;
 
   for (const t of monthTrades) {
     const val = Number(t.pnl) || 0;
     netPnL += val;
+    runningNet += val;
+    if (runningNet > peakNetPnL) peakNetPnL = runningNet;
     if (val < 0) grossLoss += Math.abs(val);
     if (val > 0) grossProfit += val;
+
+    if (!hasReachedProfit1to1) {
+      if (runningNet >= limit) {
+        hasReachedProfit1to1 = true;
+        profit1to1ReachedDate = t.date;
+      }
+    } else if (val < 0) {
+      lossesAfterProfit1to1 += 1;
+    }
   }
 
   const usedLoss =
@@ -158,15 +184,56 @@ export function evaluateMonthlyRisk(
         ? Math.abs(netPnL)
         : 0;
 
-  const limit = Math.max(1, Number(settings.monthlyLossLimit) || 5000000);
   const pctUsed = (usedLoss / limit) * 100;
   const remaining = Math.max(0, limit - usedLoss);
-  const warningThresholdPct = Math.min(95, Math.max(30, Number(settings.warningThresholdPct) || 75));
+
+  const triggerReasons: RiskTriggerReason[] = [];
+  if (pctUsed >= 100) {
+    triggerReasons.push('LOSS_EXCEEDED_100');
+  } else if (pctUsed >= LOSS_RED_THRESHOLD_PCT) {
+    triggerReasons.push('LOSS_60_RED');
+  } else if (pctUsed >= LOSS_YELLOW_THRESHOLD_PCT) {
+    triggerReasons.push('LOSS_40_YELLOW');
+  } else if (pctUsed >= warningThresholdPct) {
+    triggerReasons.push('CUSTOM_THRESHOLD_YELLOW');
+  }
+
+  if (hasReachedProfit1to1) {
+    if (lossesAfterProfit1to1 >= 2) {
+      triggerReasons.push('PROFIT_1TO1_RED');
+    } else if (lossesAfterProfit1to1 === 1) {
+      triggerReasons.push('PROFIT_1TO1_CAUTION');
+    }
+  }
+
+  const redPriority: RiskTriggerReason[] = [
+    'LOSS_EXCEEDED_100',
+    'LOSS_60_RED',
+    'PROFIT_1TO1_RED',
+  ];
+  const yellowPriority: RiskTriggerReason[] = [
+    'LOSS_40_YELLOW',
+    'PROFIT_1TO1_CAUTION',
+    'CUSTOM_THRESHOLD_YELLOW',
+  ];
+
+  let alertLevel: RiskAlertLevel = 'NONE';
+  let primaryReason: RiskTriggerReason = 'SAFE';
+
+  const matchedRed = redPriority.find((r) => triggerReasons.includes(r));
+  const matchedYellow = yellowPriority.find((r) => triggerReasons.includes(r));
+  if (matchedRed) {
+    alertLevel = 'RED';
+    primaryReason = matchedRed;
+  } else if (matchedYellow) {
+    alertLevel = 'YELLOW';
+    primaryReason = matchedYellow;
+  }
 
   let status: MonthlyRiskEvaluation['status'] = 'SAFE';
   if (pctUsed >= 100) {
     status = 'EXCEEDED';
-  } else if (pctUsed >= warningThresholdPct) {
+  } else if (alertLevel === 'RED' || alertLevel === 'YELLOW') {
     status = 'APPROACHING';
   }
 
@@ -182,6 +249,14 @@ export function evaluateMonthlyRisk(
     warningThresholdPct,
     lossCalcMode: settings.lossCalcMode,
     status,
+    alertLevel,
+    primaryReason,
+    triggerReasons,
+    hasReachedProfit1to1,
+    profit1to1Target: limit,
+    profit1to1ReachedDate,
+    peakNetPnL,
+    lossesAfterProfit1to1,
   };
 }
 

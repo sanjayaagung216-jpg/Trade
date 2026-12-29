@@ -1,6 +1,12 @@
 import { AlertTriangle, ShieldAlert, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import type { MonthlyRiskEvaluation } from '../types/trading';
-import { formatIDR, formatMonthID } from '../utils/tradingLogic';
+import {
+  LOSS_RED_THRESHOLD_PCT,
+  LOSS_YELLOW_THRESHOLD_PCT,
+  formatDateID,
+  formatIDR,
+  formatMonthID,
+} from '../utils/tradingLogic';
 
 interface RiskBannerProps {
   risk: MonthlyRiskEvaluation;
@@ -15,53 +21,131 @@ export function RiskBanner({
   recapLabel,
   onOpenSettings,
 }: RiskBannerProps) {
-  const isExceeded = risk.status === 'EXCEEDED';
-  const isApproaching = risk.status === 'APPROACHING';
+  const isRed = risk.alertLevel === 'RED';
+  const isYellow = risk.alertLevel === 'YELLOW';
   const monthLabel = formatMonthID(risk.monthStr);
 
-  const containerStyle = isExceeded
-    ? 'border-red-500/70 bg-gradient-to-br from-red-950/60 via-[#111827] to-[#111827]'
-    : isApproaching
-      ? 'border-orange-500/60 bg-gradient-to-br from-orange-950/50 via-[#111827] to-[#111827]'
+  const containerStyle = isRed
+    ? 'border-red-500/75 bg-gradient-to-br from-red-950/65 via-[#111827] to-[#111827]'
+    : isYellow
+      ? 'border-yellow-400/70 bg-gradient-to-br from-yellow-950/45 via-[#111827] to-[#111827]'
       : 'border-emerald-500/35 bg-gradient-to-br from-emerald-950/35 via-[#111827] to-[#111827]';
 
-  const iconBoxStyle = isExceeded
-    ? 'bg-red-500/15 text-red-400 border-red-500/30'
-    : isApproaching
-      ? 'bg-orange-500/15 text-orange-400 border-orange-500/30'
+  const disciplineStyle = isRed
+    ? 'border-red-500/45 bg-red-950/50 text-red-100'
+    : isYellow
+      ? 'border-yellow-400/45 bg-yellow-950/35 text-yellow-100'
+      : 'border-emerald-500/30 bg-emerald-950/30 text-emerald-100';
+
+  const iconBoxStyle = isRed
+    ? 'bg-red-500/15 text-red-400 border-red-500/35'
+    : isYellow
+      ? 'bg-yellow-400/15 text-yellow-300 border-yellow-400/40'
       : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
 
-  const barColor = isExceeded
+  const barColor = isRed
     ? 'bg-red-500'
-    : isApproaching
-      ? 'bg-gradient-to-r from-amber-500 to-orange-500'
+    : isYellow
+      ? 'bg-yellow-400'
       : 'bg-emerald-500';
 
-  const statusLabel = isExceeded
-    ? `Bahaya · Batas Loss ${monthLabel} Terlampaui`
-    : isApproaching
-      ? `Peringatan · Mendekati Batas Loss ${monthLabel}`
-      : `Status Risiko ${monthLabel} · Aman`;
-
-  const statusTextClass = isExceeded
+  const statusTextClass = isRed
     ? 'text-red-300'
-    : isApproaching
-      ? 'text-orange-300'
+    : isYellow
+      ? 'text-yellow-300'
       : 'text-emerald-300';
 
-  const headline = isExceeded
-    ? `STOP TRADING! Batas Loss ${monthLabel} Sudah Terlampaui`
-    : isApproaching
-      ? `Hati-hati! Kerugian ${monthLabel} Hampir Menyentuh Batas Maksimal`
-      : risk.netPnL > 0
-        ? `Performa Positif — Net Profit ${monthLabel} ${formatIDR(risk.netPnL, true)}`
-        : `Kerugian ${monthLabel} Masih Dalam Batas Aman`;
+  const statusLabel = (() => {
+    switch (risk.primaryReason) {
+      case 'LOSS_EXCEEDED_100':
+        return `Peringatan Merah · Batas Loss ${monthLabel} Terlampaui (100%+)`;
+      case 'LOSS_60_RED':
+        return `Peringatan Merah · Loss Menggerus ≥ ${LOSS_RED_THRESHOLD_PCT}% Batas ${monthLabel}`;
+      case 'PROFIT_1TO1_RED':
+        return `Peringatan Merah · Profit 1:1 Mengalami ${risk.lossesAfterProfit1to1}x Loss`;
+      case 'LOSS_40_YELLOW':
+        return `Peringatan Kuning · Loss Menggerus ≥ ${LOSS_YELLOW_THRESHOLD_PCT}% Batas ${monthLabel}`;
+      case 'PROFIT_1TO1_CAUTION':
+        return 'Peringatan Kuning · Profit 1:1 Mengalami 1x Loss';
+      case 'CUSTOM_THRESHOLD_YELLOW':
+        return `Peringatan Kuning · Mendekati Batas Loss ${monthLabel}`;
+      default:
+        return risk.hasReachedProfit1to1
+          ? `Status Risiko ${monthLabel} · Aman (Profit 1:1 Tercapai)`
+          : `Status Risiko ${monthLabel} · Aman`;
+    }
+  })();
 
-  const description = isExceeded
-    ? `Kerugian bulan ${monthLabel} sudah mencapai ${formatIDR(risk.usedLoss)} (${risk.pctUsed.toFixed(1)}% dari batas ${formatIDR(risk.limit)}). Tutup platform trading Anda hingga bulan depan untuk menjaga modal.`
-    : isApproaching
-      ? `Anda sudah menggunakan ${risk.pctUsed.toFixed(1)}% dari batas loss ${monthLabel} (${formatIDR(risk.usedLoss)} dari ${formatIDR(risk.limit)}). Sisa toleransi hanya ${formatIDR(risk.remaining)}. Kecilkan lot atau berhenti trading sementara!`
-      : `Anda masih memiliki sisa toleransi loss sebesar ${formatIDR(risk.remaining)} untuk bulan ${monthLabel}. Tetap patuhi trading plan XAUUSD Anda.`;
+  const headline = (() => {
+    switch (risk.primaryReason) {
+      case 'LOSS_EXCEEDED_100':
+        return `STOP TRADING! Batas Loss ${monthLabel} Sudah Terlampaui`;
+      case 'LOSS_60_RED':
+        return `BAHAYA! Loss Sudah Menggerus ${risk.pctUsed.toFixed(1)}% dari Batas Maksimal`;
+      case 'PROFIT_1TO1_RED':
+        return `STOP TRADING! Profit 1:1 Sudah Terkena ${risk.lossesAfterProfit1to1}x Loss`;
+      case 'LOSS_40_YELLOW':
+        return `Hati-hati! Loss Sudah Menggerus ${risk.pctUsed.toFixed(1)}% dari Batas Maksimal`;
+      case 'PROFIT_1TO1_CAUTION':
+        return 'Hati-hati! Anda Sudah Profit 1:1 & Terkena 1x Loss';
+      case 'CUSTOM_THRESHOLD_YELLOW':
+        return `Hati-hati! Kerugian ${monthLabel} Mencapai ${risk.pctUsed.toFixed(1)}%`;
+      default:
+        return risk.hasReachedProfit1to1
+          ? `Profit 1:1 Tercapai — Pertahankan Disiplin ${monthLabel}`
+          : risk.netPnL > 0
+            ? `Performa Positif — Net Profit ${monthLabel} ${formatIDR(risk.netPnL, true)}`
+            : `Kerugian ${monthLabel} Masih Dalam Batas Aman`;
+    }
+  })();
+
+  const description = (() => {
+    switch (risk.primaryReason) {
+      case 'LOSS_EXCEEDED_100':
+        return `Kerugian bulan ${monthLabel} sudah mencapai ${formatIDR(risk.usedLoss)} (${risk.pctUsed.toFixed(1)}% dari batas ${formatIDR(risk.limit)}). Tutup platform trading Anda hingga bulan depan untuk menjaga modal.`;
+      case 'LOSS_60_RED':
+        return `Loss ${monthLabel} telah menggerus ${formatIDR(risk.usedLoss)} dari batas maksimal ${formatIDR(risk.limit)} (${risk.pctUsed.toFixed(1)}%, melewati ambang merah ${LOSS_RED_THRESHOLD_PCT}%). Sisa toleransi hanya ${formatIDR(risk.remaining)}. Segera hentikan trading atau turunkan risiko drastis!`;
+      case 'PROFIT_1TO1_RED':
+        return `Anda telah mencapai target profit 1:1 (${formatIDR(risk.profit1to1Target)}) pada ${risk.profit1to1ReachedDate ? formatDateID(risk.profit1to1ReachedDate) : monthLabel}, namun mengalami ${risk.lossesAfterProfit1to1}x loss setelahnya. Segera amankan sisa profit dan berhenti trading sementara!`;
+      case 'LOSS_40_YELLOW':
+        return `Loss ${monthLabel} telah menggerus ${formatIDR(risk.usedLoss)} dari batas maksimal ${formatIDR(risk.limit)} (${risk.pctUsed.toFixed(1)}%, melewati ambang kuning ${LOSS_YELLOW_THRESHOLD_PCT}%). Sisa toleransi ${formatIDR(risk.remaining)}. Di 60% (${formatIDR(risk.limit * 0.6)}) peringatan merah otomatis aktif.`;
+      case 'PROFIT_1TO1_CAUTION':
+        return `Target profit 1:1 (${formatIDR(risk.profit1to1Target)}) sudah tercapai, lalu terjadi 1x loss. Tradinglah lebih selektif dan tenang — 1x loss lagi akan memicu peringatan merah otomatis.`;
+      case 'CUSTOM_THRESHOLD_YELLOW':
+        return `Anda sudah menggunakan ${risk.pctUsed.toFixed(1)}% dari batas loss ${monthLabel} (${formatIDR(risk.usedLoss)} dari ${formatIDR(risk.limit)}). Sisa toleransi ${formatIDR(risk.remaining)}.`;
+      default:
+        return risk.hasReachedProfit1to1
+          ? `Target profit 1:1 (${formatIDR(risk.profit1to1Target)}) sudah diamankan dengan 0x loss setelahnya. Jika terjadi 1x loss muncul peringatan kuning, 2x loss muncul peringatan merah.`
+          : `Anda masih memiliki sisa toleransi loss sebesar ${formatIDR(risk.remaining)} untuk bulan ${monthLabel}. Target Profit 1:1 berada di +${formatIDR(risk.profit1to1Target)}.`;
+    }
+  })();
+
+  const secondaryNote = (() => {
+    const notes: string[] = [];
+    if (
+      risk.primaryReason !== 'PROFIT_1TO1_RED' &&
+      risk.triggerReasons.includes('PROFIT_1TO1_RED')
+    ) {
+      notes.push(`Profit 1:1 sudah terkena ${risk.lossesAfterProfit1to1}x loss (Merah)`);
+    } else if (
+      risk.primaryReason !== 'PROFIT_1TO1_CAUTION' &&
+      risk.triggerReasons.includes('PROFIT_1TO1_CAUTION')
+    ) {
+      notes.push('Profit 1:1 sudah terkena 1x loss (Kuning)');
+    }
+    if (
+      risk.primaryReason !== 'LOSS_60_RED' &&
+      risk.triggerReasons.includes('LOSS_60_RED')
+    ) {
+      notes.push(`Loss sudah menggerus ${risk.pctUsed.toFixed(1)}% (Merah ≥ 60%)`);
+    } else if (
+      risk.primaryReason !== 'LOSS_40_YELLOW' &&
+      risk.triggerReasons.includes('LOSS_40_YELLOW')
+    ) {
+      notes.push(`Loss sudah menggerus ${risk.pctUsed.toFixed(1)}% (Kuning ≥ 40%)`);
+    }
+    return notes.join(' · ');
+  })();
 
   const clampedPct = Math.min(100, Math.max(0, risk.pctUsed));
 
@@ -70,31 +154,27 @@ export function RiskBanner({
       aria-label="Status Proteksi Batas Loss Bulanan"
       data-testid="risk-banner"
       data-risk-status={risk.status}
+      data-risk-alert-level={risk.alertLevel}
+      data-risk-reason={risk.primaryReason}
       className={`rounded-xl border p-5 transition-colors duration-200 ${containerStyle}`}
     >
       <div
         data-testid="risk-discipline-quote"
-        className={`mb-4 rounded-lg border px-3.5 py-2.5 text-xs sm:text-sm font-medium leading-relaxed ${
-          isExceeded
-            ? 'border-red-500/45 bg-red-950/50 text-red-100'
-            : isApproaching
-              ? 'border-amber-500/45 bg-amber-950/35 text-amber-100'
-              : 'border-emerald-500/30 bg-emerald-950/30 text-emerald-100'
-        }`}
+        className={`mb-4 rounded-lg border px-3.5 py-2.5 text-xs sm:text-sm font-medium leading-relaxed ${disciplineStyle}`}
       >
         <span className="font-bold text-amber-300">Pengingat Disiplin:</span>{' '}
         Jaga risiko Anda — ingat, cari uang itu susah. Tetap disiplin mengikuti trading plan, batasi lot, dan berhenti sejenak jika emosi mulai tidak tenang.
       </div>
 
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-        <div className="flex items-start gap-3.5 min-w-0 xl:max-w-[440px]">
+        <div className="flex items-start gap-3.5 min-w-0 xl:max-w-[460px]">
           <div
             className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border ${iconBoxStyle}`}
             aria-hidden="true"
           >
-            {isExceeded ? (
+            {isRed ? (
               <ShieldAlert className="h-5 w-5" />
-            ) : isApproaching ? (
+            ) : isYellow ? (
               <AlertTriangle className="h-5 w-5" />
             ) : (
               <ShieldCheck className="h-5 w-5" />
@@ -108,6 +188,11 @@ export function RiskBanner({
               {headline}
             </h2>
             <p className="mt-1 text-sm text-slate-300 leading-relaxed">{description}</p>
+            {secondaryNote && (
+              <p className="mt-1.5 text-xs font-semibold text-amber-300">
+                Peringatan tambahan: {secondaryNote}
+              </p>
+            )}
           </div>
         </div>
 
@@ -157,10 +242,10 @@ export function RiskBanner({
               <div className="text-xs text-slate-400">Sisa Toleransi</div>
               <div
                 className={`font-mono-num text-base font-bold whitespace-nowrap ${
-                  risk.remaining === 0
+                  risk.remaining === 0 || isRed
                     ? 'text-red-400'
-                    : isApproaching
-                      ? 'text-amber-300'
+                    : isYellow
+                      ? 'text-yellow-300'
                       : 'text-emerald-400'
                 }`}
               >
@@ -182,7 +267,7 @@ export function RiskBanner({
 
       <div className="mt-4">
         <div
-          className="h-2.5 w-full overflow-hidden rounded-md bg-slate-950/80 border border-slate-800"
+          className="relative h-2.5 w-full overflow-hidden rounded-md bg-slate-950/80 border border-slate-800"
           role="progressbar"
           aria-valuenow={Math.round(clampedPct)}
           aria-valuemin={0}
@@ -192,6 +277,18 @@ export function RiskBanner({
           <div
             className={`h-full transition-all duration-300 ${barColor}`}
             style={{ width: `${clampedPct.toFixed(1)}%` }}
+          />
+          <span
+            aria-hidden="true"
+            title="Ambang Peringatan Kuning 40%"
+            className="pointer-events-none absolute inset-y-0 w-px bg-yellow-300/80"
+            style={{ left: `${LOSS_YELLOW_THRESHOLD_PCT}%` }}
+          />
+          <span
+            aria-hidden="true"
+            title="Ambang Peringatan Merah 60%"
+            className="pointer-events-none absolute inset-y-0 w-px bg-red-400/90"
+            style={{ left: `${LOSS_RED_THRESHOLD_PCT}%` }}
           />
         </div>
 
@@ -212,7 +309,36 @@ export function RiskBanner({
             · {risk.lossCalcMode === 'gross' ? 'Mode Gross Loss' : 'Mode Net Loss'}
           </span>
           <span className="font-mono-num font-semibold text-slate-300">
-            Terpakai: {risk.pctUsed.toFixed(1)}% · Ambang Peringatan: {risk.warningThresholdPct}%
+            Terpakai: {risk.pctUsed.toFixed(1)}% · Kuning: 40% · Merah: 60%
+          </span>
+        </div>
+
+        <div
+          data-testid="risk-profit1to1-status"
+          className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400"
+        >
+          <span>
+            Proteksi Profit 1:1 (+{formatIDR(risk.profit1to1Target)}):{' '}
+            {risk.hasReachedProfit1to1 ? (
+              <strong
+                className={
+                  risk.lossesAfterProfit1to1 >= 2
+                    ? 'text-red-300'
+                    : risk.lossesAfterProfit1to1 === 1
+                      ? 'text-yellow-300'
+                      : 'text-emerald-300'
+                }
+              >
+                Tercapai · {risk.lossesAfterProfit1to1}x loss setelahnya
+              </strong>
+            ) : (
+              <span className="text-slate-300">
+                Belum tercapai (puncak: {formatIDR(risk.peakNetPnL, risk.peakNetPnL > 0)})
+              </span>
+            )}
+          </span>
+          <span className="text-slate-400">
+            Aturan 1:1: 1x loss Kuning · 2x loss Merah
           </span>
         </div>
       </div>

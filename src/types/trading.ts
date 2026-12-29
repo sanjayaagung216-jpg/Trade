@@ -4,6 +4,15 @@ export type TradeSetup = 'Breakout' | 'Supply & Demand';
 export type PeriodType = 'monthly' | 'custom' | 'all';
 export type LossCalcMode = 'net' | 'gross';
 export type RiskStatus = 'SAFE' | 'APPROACHING' | 'EXCEEDED';
+export type RiskAlertLevel = 'NONE' | 'YELLOW' | 'RED';
+export type RiskTriggerReason =
+  | 'SAFE'
+  | 'CUSTOM_THRESHOLD_YELLOW'
+  | 'PROFIT_1TO1_CAUTION'
+  | 'LOSS_40_YELLOW'
+  | 'PROFIT_1TO1_RED'
+  | 'LOSS_60_RED'
+  | 'LOSS_EXCEEDED_100';
 export type TradeOutcome = 'PROFIT' | 'LOSS' | 'BEP';
 
 export interface TradeEntry {
@@ -47,6 +56,14 @@ export interface MonthlyRiskEvaluation {
   warningThresholdPct: number;
   lossCalcMode: LossCalcMode;
   status: RiskStatus;
+  alertLevel: RiskAlertLevel;
+  primaryReason: RiskTriggerReason;
+  triggerReasons: RiskTriggerReason[];
+  hasReachedProfit1to1: boolean;
+  profit1to1Target: number;
+  profit1to1ReachedDate: string | null;
+  peakNetPnL: number;
+  lossesAfterProfit1to1: number;
 }
 
 export interface PeriodRange {

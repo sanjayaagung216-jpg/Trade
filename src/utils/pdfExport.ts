@@ -62,24 +62,33 @@ export function exportTradingRecapPDF({
   let y = 35;
 
   // Monthly Risk Guard Status Box
-  const riskBg: [number, number, number] =
-    risk.status === 'EXCEEDED'
-      ? [254, 226, 226]
-      : risk.status === 'APPROACHING'
-        ? [255, 237, 213]
-        : [220, 252, 231];
-  const riskBorder: [number, number, number] =
-    risk.status === 'EXCEEDED'
-      ? [220, 38, 38]
-      : risk.status === 'APPROACHING'
-        ? [234, 88, 12]
-        : [22, 163, 74];
+  const isRiskRed = risk.alertLevel === 'RED' || risk.status === 'EXCEEDED';
+  const isRiskYellow = !isRiskRed && (risk.alertLevel === 'YELLOW' || risk.status === 'APPROACHING');
+
+  const riskBg: [number, number, number] = isRiskRed
+    ? [254, 226, 226]
+    : isRiskYellow
+      ? [254, 249, 195]
+      : [220, 252, 231];
+  const riskBorder: [number, number, number] = isRiskRed
+    ? [220, 38, 38]
+    : isRiskYellow
+      ? [202, 138, 4]
+      : [22, 163, 74];
   const riskLabel =
-    risk.status === 'EXCEEDED'
-      ? 'STOP TRADING (BATAS TERLAMPAUI)'
-      : risk.status === 'APPROACHING'
-        ? 'PERINGATAN (MENDEKATI BATAS)'
-        : 'AMAN';
+    risk.primaryReason === 'LOSS_EXCEEDED_100'
+      ? 'STOP TRADING (BATAS 100% TERLAMPAUI)'
+      : risk.primaryReason === 'LOSS_60_RED'
+        ? 'PERINGATAN MERAH (LOSS >= 60% BATAS)'
+        : risk.primaryReason === 'PROFIT_1TO1_RED'
+          ? 'PERINGATAN MERAH (PROFIT 1:1 · 2x LOSS)'
+          : risk.primaryReason === 'LOSS_40_YELLOW'
+            ? 'PERINGATAN KUNING (LOSS >= 40% BATAS)'
+            : risk.primaryReason === 'PROFIT_1TO1_CAUTION'
+              ? 'PERINGATAN KUNING (PROFIT 1:1 · 1x LOSS)'
+              : isRiskYellow
+                ? 'PERINGATAN KUNING (MENDEKATI BATAS)'
+                : 'AMAN';
 
   doc.setFillColor(...riskBg);
   doc.setDrawColor(...riskBorder);
@@ -98,7 +107,7 @@ export function exportTradingRecapPDF({
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.text(
-    `Loss Terpakai: ${formatIDR(risk.usedLoss)} dari Batas ${formatIDR(risk.limit)} (${risk.pctUsed.toFixed(1)}%) | Sisa Toleransi: ${formatIDR(risk.remaining)}`,
+    `Loss Terpakai: ${formatIDR(risk.usedLoss)} dari Batas ${formatIDR(risk.limit)} (${risk.pctUsed.toFixed(1)}%) | Sisa: ${formatIDR(risk.remaining)} | Profit 1:1: ${risk.hasReachedProfit1to1 ? `Tercapai (${risk.lossesAfterProfit1to1}x loss stlhnya)` : 'Belum'}`,
     margin + 4,
     y + 12,
   );

@@ -128,7 +128,7 @@ export function SettingsModal({
                   className="w-full rounded-lg border border-slate-700 bg-[#0d1320] px-3 py-2 font-mono-num text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
                 />
                 <p className="text-xs text-slate-400">
-                  Default 75%. Banner peringatan oranye muncul di halaman utama.
+                  Opsional jika ingin peringatan kuning lebih awal sebelum 40%.
                 </p>
               </div>
 
@@ -142,10 +142,27 @@ export function SettingsModal({
                   onChange={(e) => setCalcMode(e.target.value as LossCalcMode)}
                   className="w-full rounded-lg border border-slate-700 bg-[#0d1320] px-3 py-2 text-sm text-slate-100 focus:border-amber-500 focus:outline-none"
                 >
-                  <option value="net">Net Loss Bulanan (Profit - Loss)</option>
-                  <option value="gross">Gross Loss Bulanan (Loss Kotor)</option>
+                  <option value="net">Net Loss (Profit - Loss)</option>
+                  <option value="gross">Gross Loss (Loss Kotor)</option>
                 </select>
               </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-800 bg-[#0d1320] p-3.5 space-y-1.5 text-xs">
+              <div className="font-semibold text-slate-200">
+                Aturan Peringatan Otomatis Aktif
+              </div>
+              <ul className="space-y-1 text-slate-300">
+                <li>
+                  Loss menggerus <span className="font-mono-num font-bold text-yellow-300">40%</span> ({formatIDR((Number(limit) || 0) * 0.4)}) → <span className="font-semibold text-yellow-300">Peringatan Kuning</span>
+                </li>
+                <li>
+                  Loss menggerus <span className="font-mono-num font-bold text-red-400">60%</span> ({formatIDR((Number(limit) || 0) * 0.6)}) → <span className="font-semibold text-red-400">Peringatan Merah</span>
+                </li>
+                <li>
+                  Sudah profit <span className="font-mono-num font-bold text-emerald-300">1:1</span> (+{formatIDR(Number(limit) || 0)}): loss 1x → <span className="font-semibold text-yellow-300">Kuning</span> · loss 2x → <span className="font-semibold text-red-400">Merah</span>
+                </li>
+              </ul>
             </div>
 
             <div className="space-y-1">

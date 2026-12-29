@@ -21,6 +21,7 @@ interface TradeModalProps {
   editingTrade: TradeEntry | null;
   defaultDate: string;
   isStopWarningActive: boolean;
+  riskWarningMessage?: string;
   onClose: () => void;
   onSave: (trade: TradeEntry, isEdit: boolean) => void;
 }
@@ -30,6 +31,7 @@ export function TradeModal({
   editingTrade,
   defaultDate,
   isStopWarningActive,
+  riskWarningMessage,
   onClose,
   onSave,
 }: TradeModalProps) {
@@ -174,7 +176,9 @@ export function TradeModal({
               <div className="flex items-start gap-2.5 rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-xs text-red-200">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-red-400 mt-0.5" />
                 <div>
-                  <strong>Peringatan Stop Trading Aktif:</strong> Loss bulan ini sudah mencapai atau melewati batas maksimal Anda. Disarankan berhenti entry XAUUSD di bulan ini.
+                  <strong>Peringatan Merah Aktif:</strong>{' '}
+                  {riskWarningMessage ||
+                    'Loss bulan ini sudah mencapai ambang bahaya Anda. Disarankan berhenti entry XAUUSD sementara.'}
                 </div>
               </div>
             )}
