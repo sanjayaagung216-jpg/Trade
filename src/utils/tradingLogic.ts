@@ -209,6 +209,17 @@ export function evaluateMonthlyRisk(
       (Number(t.pnl) || 0) < 0,
   ).length;
 
+  // Check previous month total net P&L (carry-over light reminder if negative)
+  const prevMonthStr = addMonths(monthStr, -1);
+  let prevMonthNetPnL = 0;
+  for (const t of trades) {
+    if (!t.date.startsWith(prevMonthStr)) continue;
+    prevMonthNetPnL += Number(t.pnl) || 0;
+  }
+  const prevMonthUsedLoss = prevMonthNetPnL < 0 ? Math.abs(prevMonthNetPnL) : 0;
+  const prevMonthPctUsed = (prevMonthUsedLoss / limit) * 100;
+  const prevMonthExceededLimit = prevMonthNetPnL < 0;
+
   const usedLoss =
     settings.lossCalcMode === 'gross'
       ? grossLoss
@@ -249,6 +260,11 @@ export function evaluateMonthlyRisk(
     triggerReasons.push('WEEKLY_LOSS_3_YELLOW');
   }
 
+  // Light carry-over reminder when previous month ended with negative total net P&L
+  if (prevMonthExceededLimit) {
+    triggerReasons.push('PREV_MONTH_LOSS_EXCEEDED_YELLOW');
+  }
+
   const redPriority: RiskTriggerReason[] = [
     'LOSS_EXCEEDED_100',
     'LOSS_60_RED',
@@ -261,6 +277,7 @@ export function evaluateMonthlyRisk(
     'PROFIT_1TO1_RETURNED_YELLOW',
     'WEEKLY_LOSS_3_YELLOW',
     'CUSTOM_THRESHOLD_YELLOW',
+    'PREV_MONTH_LOSS_EXCEEDED_YELLOW',
   ];
 
   let alertLevel: RiskAlertLevel = 'NONE';
@@ -310,6 +327,11 @@ export function evaluateMonthlyRisk(
     weeklyLossCount,
     weeklyStartDate: weekBounds.start,
     weeklyEndDate: weekBounds.end,
+    prevMonthStr,
+    prevMonthNetPnL,
+    prevMonthUsedLoss,
+    prevMonthPctUsed,
+    prevMonthExceededLimit,
   };
 }
 

@@ -239,7 +239,9 @@ export default function App() {
               ? `Peringatan Kuning: Tercatat ${nextRisk.weeklyLossCount}x loss minggu ini. 1x loss lagi memicu peringatan merah!`
               : nextRisk.primaryReason === 'LOSS_40_YELLOW'
                 ? `Peringatan Kuning: Loss sudah menggerus ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal bulanan (ambang 40%).`
-                : `Peringatan Kuning: Kerugian bulan ini sudah ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal!`;
+                : nextRisk.primaryReason === 'PREV_MONTH_LOSS_EXCEEDED_YELLOW'
+                  ? `Peringatan Ringan: Total P&L bersih bulan kemarin minus (${formatIDR(nextRisk.prevMonthNetPnL)}). Disiplin & lebih berhati-hati bulan ini!`
+                  : `Peringatan Kuning: Kerugian bulan ini sudah ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal!`;
       addToast(message, 'warn');
     }
   };

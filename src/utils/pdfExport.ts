@@ -92,9 +92,11 @@ export function exportTradingRecapPDF({
                   ? 'PERINGATAN KUNING (PROFIT > 1:1 KEMBALI KE 1:1)'
                   : risk.primaryReason === 'WEEKLY_LOSS_3_YELLOW'
                     ? `PERINGATAN KUNING (LOSS MINGGUAN ${risk.weeklyLossCount}x)`
-                    : isRiskYellow
-                      ? 'PERINGATAN KUNING (MENDEKATI BATAS)'
-                      : 'AMAN';
+                    : risk.primaryReason === 'PREV_MONTH_LOSS_EXCEEDED_YELLOW'
+                      ? `PERINGATAN RINGAN (BULAN ${formatMonthID(risk.prevMonthStr).toUpperCase()} MINUS)`
+                      : isRiskYellow
+                        ? 'PERINGATAN KUNING (MENDEKATI BATAS)'
+                        : 'AMAN';
 
   doc.setFillColor(...riskBg);
   doc.setDrawColor(...riskBorder);
@@ -127,9 +129,11 @@ export function exportTradingRecapPDF({
   );
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.8);
   doc.text(
-    'Pengingat Disiplin: Jaga risiko Anda — ingat, cari uang itu susah. Tetap disiplin pada plan!',
+    risk.prevMonthExceededLimit
+      ? `Peringatan Ringan: Total P&L bersih bulan lalu (${formatMonthID(risk.prevMonthStr)}) minus (${formatIDR(risk.prevMonthNetPnL)}). Lebih berhati-hati bulan ini!`
+      : 'Pengingat Disiplin: Jaga risiko Anda — ingat, cari uang itu susah. Tetap disiplin pada plan!',
     margin + 4,
     y + 17.5,
   );

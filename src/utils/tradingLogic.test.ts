@@ -72,7 +72,7 @@ test('evaluateMonthlyRisk enforces 40% yellow, 60% red, 100% exceeded, and custo
   const baseTrades: TradeEntry[] = [
     makeTrade({ id: '1', date: '2026-11-02', pnl: 1000000 }),
     makeTrade({ id: '2', date: '2026-11-05', pnl: -2500000 }),
-    makeTrade({ id: '3', date: '2026-10-20', pnl: -9000000 }), // previous month must be ignored
+    makeTrade({ id: '3', date: '2026-09-20', pnl: -9000000 }), // two months prior must be ignored
   ];
 
   // Net loss = 1.500.000 / 5.000.000 = 30% -> SAFE (warningThresholdPct = 75)
@@ -206,10 +206,11 @@ test('evaluateMonthlyRisk enforces weekly loss count rules (3x yellow, 4x red) a
 
   // Week Mon 2026-11-30 .. Sun 2026-12-06
   const twoLosses: TradeEntry[] = [
-    makeTrade({ id: 'w0', date: '2026-11-27', pnl: -100000 }), // previous week -> ignored
-    makeTrade({ id: 'w1', date: '2026-11-30', pnl: -200000 }), // Mon (prev month, same week!)
-    makeTrade({ id: 'w2', date: '2026-12-01', pnl: 0 }),       // BEP -> ignored
-    makeTrade({ id: 'w3', date: '2026-12-02', pnl: -200000 }), // Wed
+    makeTrade({ id: 'w-pos', date: '2026-11-05', pnl: 500000 }), // keep Nov net P&L positive to isolate weekly rule
+    makeTrade({ id: 'w0', date: '2026-11-27', pnl: -100000 }),   // previous week -> ignored
+    makeTrade({ id: 'w1', date: '2026-11-30', pnl: -200000 }),   // Mon (prev month, same week!)
+    makeTrade({ id: 'w2', date: '2026-12-01', pnl: 0 }),         // BEP -> ignored
+    makeTrade({ id: 'w3', date: '2026-12-02', pnl: -200000 }),   // Wed
   ];
   const eval2 = evaluateMonthlyRisk(twoLosses, settings, '2026-12', '2026-12-04');
   assert.equal(eval2.weeklyLossCount, 2);
@@ -230,6 +231,83 @@ test('evaluateMonthlyRisk enforces weekly loss count rules (3x yellow, 4x red) a
   assert.equal(eval4.weeklyLossCount, 4);
   assert.equal(eval4.alertLevel, 'RED');
   assert.equal(eval4.primaryReason, 'WEEKLY_LOSS_4_RED');
+});
+
+test('evaluateMonthlyRisk shows light reminder next month whenever previous month total net P&L is negative', () => {
+  const settings: RiskSettings = {
+    monthlyLossLimit: 5000000,
+    warningThresholdPct: 75,
+    lossCalcMode: 'net',
+    initialCapital: 25000000,
+  };
+
+  // Dec 2026 net PnL = -500.000 (well BELOW the 5M limit, yet still negative!) -> Jan 2027 gets light reminder
+  const smallMinusTrades: TradeEntry[] = [
+    makeTrade({ id: 'pm1', date: '2026-12-10', pnl: 1000000 }),
+    makeTrade({ id: 'pm2', date: '2026-12-15', pnl: -1500000 }),
+  ];
+
+  // Across year boundary: prevMonthStr for 2027-01 must be 2026-12
+  const janEval = evaluateMonthlyRisk(smallMinusTrades, settings, '2027-01', '2027-01-04');
+  assert.equal(janEval.prevMonthStr, '2026-12');
+  assert.equal(janEval.prevMonthNetPnL, -500000);
+  assert.equal(janEval.prevMonthUsedLoss, 500000);
+  assert.equal(janEval.prevMonthExceededLimit, true);
+  assert.equal(janEval.alertLevel, 'YELLOW');
+  assert.equal(janEval.primaryReason, 'PREV_MONTH_LOSS_EXCEEDED_YELLOW');
+
+  // If current month also hits 60% loss, RED stays primary but prevMonthExceededLimit stays true
+  const janRed = evaluateMonthlyRisk(
+    [...smallMinusTrades, makeTrade({ id: 'jm1', date: '2027-01-04', pnl: -3000000 })],
+    settings,
+    '2027-01',
+    '2027-01-04',
+  );
+  assert.equal(janRed.alertLevel, 'RED');
+  assert.equal(janRed.primaryReason, 'LOSS_60_RED');
+  assert.equal(janRed.prevMonthExceededLimit, true);
+  assert.ok(janRed.triggerReasons.includes('PREV_MONTH_LOSS_EXCEEDED_YELLOW'));
+
+  // Feb 2027 checks Jan 2027 (-3.000.000, still negative even though < 5M limit) -> light reminder active!
+  const febEval = evaluateMonthlyRisk(
+    [...smallMinusTrades, makeTrade({ id: 'jm1', date: '2027-01-04', pnl: -3000000 })],
+    settings,
+    '2027-02',
+    '2027-02-02',
+  );
+  assert.equal(febEval.prevMonthNetPnL, -3000000);
+  assert.equal(febEval.prevMonthExceededLimit, true);
+  assert.equal(febEval.alertLevel, 'YELLOW');
+  assert.equal(febEval.primaryReason, 'PREV_MONTH_LOSS_EXCEEDED_YELLOW');
+
+  // Positive net P&L (even in gross mode with big gross losses) does NOT trigger previous-month reminder
+  const positiveNetEval = evaluateMonthlyRisk(
+    [
+      makeTrade({ id: 'gm1', date: '2026-12-10', pnl: 7000000 }),
+      makeTrade({ id: 'gm2', date: '2026-12-15', pnl: -6000000 }),
+    ],
+    { ...settings, lossCalcMode: 'gross' },
+    '2027-01',
+    '2027-01-04',
+  );
+  assert.equal(positiveNetEval.prevMonthNetPnL, 1000000);
+  assert.equal(positiveNetEval.prevMonthExceededLimit, false);
+  assert.equal(positiveNetEval.alertLevel, 'NONE');
+  assert.equal(positiveNetEval.primaryReason, 'SAFE');
+
+  // Exact BEP (0) net P&L also does NOT trigger reminder
+  const bepEval = evaluateMonthlyRisk(
+    [
+      makeTrade({ id: 'bm1', date: '2026-12-10', pnl: 1000000 }),
+      makeTrade({ id: 'bm2', date: '2026-12-15', pnl: -1000000 }),
+    ],
+    settings,
+    '2027-01',
+    '2027-01-04',
+  );
+  assert.equal(bepEval.prevMonthNetPnL, 0);
+  assert.equal(bepEval.prevMonthExceededLimit, false);
+  assert.equal(bepEval.alertLevel, 'NONE');
 });
 
 test('isTradingDay and getLatestTradingDateStr exclude Saturday and Sunday', () => {

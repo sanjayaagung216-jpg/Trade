@@ -26,6 +26,7 @@ export function RiskBanner({
   const isRed = risk.alertLevel === 'RED';
   const isYellow = risk.alertLevel === 'YELLOW';
   const monthLabel = formatMonthID(risk.monthStr);
+  const prevMonthLabel = formatMonthID(risk.prevMonthStr);
 
   const containerStyle = isRed
     ? 'border-red-500/75 bg-gradient-to-br from-red-950/65 via-[#111827] to-[#111827]'
@@ -75,6 +76,8 @@ export function RiskBanner({
         return 'Peringatan Kuning · Profit > 1:1 Kembali ke 1:1';
       case 'WEEKLY_LOSS_3_YELLOW':
         return `Peringatan Kuning · Loss Mingguan ${risk.weeklyLossCount}x`;
+      case 'PREV_MONTH_LOSS_EXCEEDED_YELLOW':
+        return `Peringatan Ringan · Bulan Kemarin (${prevMonthLabel}) Minus`;
       case 'CUSTOM_THRESHOLD_YELLOW':
         return `Peringatan Kuning · Mendekati Batas Loss ${monthLabel}`;
       default:
@@ -104,6 +107,8 @@ export function RiskBanner({
         return 'Hati-hati! Profit > 1:1 Kembali Menyentuh 1:1';
       case 'WEEKLY_LOSS_3_YELLOW':
         return `Hati-hati! Sudah Loss ${risk.weeklyLossCount}x Minggu Ini`;
+      case 'PREV_MONTH_LOSS_EXCEEDED_YELLOW':
+        return `Lebih Berhati-hati di ${monthLabel}! Bulan Kemarin Minus`;
       case 'CUSTOM_THRESHOLD_YELLOW':
         return `Hati-hati! Kerugian ${monthLabel} Mencapai ${risk.pctUsed.toFixed(1)}%`;
       default:
@@ -135,6 +140,8 @@ export function RiskBanner({
         return `Net profit Anda sempat melampaui 1:1 (puncak ${formatIDR(risk.peakNetPnL, true)}) lalu kembali lagi ke level 1:1 (${formatIDR(risk.profit1to1Target)}). Evaluasi dan amankan profit Anda agar tidak tergerus lebih dalam!`;
       case 'WEEKLY_LOSS_3_YELLOW':
         return `Tercatat ${risk.weeklyLossCount}x transaksi loss pada minggu ${formatDateID(risk.weeklyStartDate)} – ${formatDateID(risk.weeklyEndDate)}. Hati-hati, 1x loss lagi minggu ini akan memicu peringatan merah otomatis (${WEEKLY_LOSS_RED_COUNT}x).`;
+      case 'PREV_MONTH_LOSS_EXCEEDED_YELLOW':
+        return `Total P&L bersih bulan kemarin (${prevMonthLabel}) ditutup minus sebesar ${formatIDR(risk.prevMonthNetPnL)}. Di bulan ${monthLabel} ini, harap lebih berhati-hati: kurangi ukuran lot, pilih setup terbaik saja, dan tetap disiplin pada rencana trading!`;
       case 'CUSTOM_THRESHOLD_YELLOW':
         return `Anda sudah menggunakan ${risk.pctUsed.toFixed(1)}% dari batas loss ${monthLabel} (${formatIDR(risk.usedLoss)} dari ${formatIDR(risk.limit)}). Sisa toleransi ${formatIDR(risk.remaining)}.`;
       default:
@@ -207,6 +214,16 @@ export function RiskBanner({
         <span className="font-bold text-amber-300">Pengingat Disiplin:</span>{' '}
         Jaga risiko Anda — ingat, cari uang itu susah. Tetap disiplin mengikuti trading plan, batasi lot, dan berhenti sejenak jika emosi mulai tidak tenang.
       </div>
+
+      {risk.prevMonthExceededLimit && risk.primaryReason !== 'PREV_MONTH_LOSS_EXCEEDED_YELLOW' && (
+        <div
+          data-testid="risk-prev-month-reminder"
+          className="mb-4 rounded-lg border border-yellow-400/55 bg-yellow-950/40 px-3.5 py-2.5 text-xs sm:text-sm font-medium leading-relaxed text-yellow-100"
+        >
+          <span className="font-bold text-yellow-300">Peringatan Ringan ({prevMonthLabel}):</span>{' '}
+          Total P&amp;L bersih bulan kemarin minus ({formatIDR(risk.prevMonthNetPnL)}). Harap lebih berhati-hati dan disiplin di {monthLabel}!
+        </div>
+      )}
 
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div className="flex items-start gap-3.5 min-w-0 xl:max-w-[460px]">

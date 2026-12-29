@@ -165,6 +165,9 @@ export function SettingsModal({
                 <li>
                   Loss mingguan (Sen–Min): <span className="font-mono-num font-bold text-yellow-300">3x</span> → <span className="font-semibold text-yellow-300">Kuning</span> · <span className="font-mono-num font-bold text-red-400">4x</span> → <span className="font-semibold text-red-400">Merah</span>
                 </li>
+                <li>
+                  Total P&amp;L bersih bulan kemarin minus → bulan berikutnya otomatis muncul <span className="font-semibold text-yellow-300">peringatan ringan lebih berhati-hati</span>
+                </li>
               </ul>
             </div>
 
