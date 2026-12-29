@@ -3,6 +3,8 @@ import type { MonthlyRiskEvaluation } from '../types/trading';
 import {
   LOSS_RED_THRESHOLD_PCT,
   LOSS_YELLOW_THRESHOLD_PCT,
+  WEEKLY_LOSS_RED_COUNT,
+  WEEKLY_LOSS_YELLOW_COUNT,
   formatDateID,
   formatIDR,
   formatMonthID,
@@ -62,17 +64,25 @@ export function RiskBanner({
       case 'LOSS_60_RED':
         return `Peringatan Merah · Loss Menggerus ≥ ${LOSS_RED_THRESHOLD_PCT}% Batas ${monthLabel}`;
       case 'PROFIT_1TO1_RED':
-        return `Peringatan Merah · Profit 1:1 Mengalami ${risk.lossesAfterProfit1to1}x Loss`;
+        return `Peringatan Merah · Profit 1:1 Turun & ${risk.lossesBelowProfit1to1}x Loss`;
+      case 'WEEKLY_LOSS_4_RED':
+        return `Peringatan Merah · Loss Mingguan ${risk.weeklyLossCount}x (≥ ${WEEKLY_LOSS_RED_COUNT}x)`;
       case 'LOSS_40_YELLOW':
         return `Peringatan Kuning · Loss Menggerus ≥ ${LOSS_YELLOW_THRESHOLD_PCT}% Batas ${monthLabel}`;
       case 'PROFIT_1TO1_CAUTION':
-        return 'Peringatan Kuning · Profit 1:1 Mengalami 1x Loss';
+        return 'Peringatan Kuning · Profit 1:1 Turun & 1x Loss';
+      case 'PROFIT_1TO1_RETURNED_YELLOW':
+        return 'Peringatan Kuning · Profit > 1:1 Kembali ke 1:1';
+      case 'WEEKLY_LOSS_3_YELLOW':
+        return `Peringatan Kuning · Loss Mingguan ${risk.weeklyLossCount}x`;
       case 'CUSTOM_THRESHOLD_YELLOW':
         return `Peringatan Kuning · Mendekati Batas Loss ${monthLabel}`;
       default:
-        return risk.hasReachedProfit1to1
-          ? `Status Risiko ${monthLabel} · Aman (Profit 1:1 Tercapai)`
-          : `Status Risiko ${monthLabel} · Aman`;
+        return risk.isAboveProfit1to1Now
+          ? `Status Risiko ${monthLabel} · Aman (Profit > 1:1)`
+          : risk.hasReachedProfit1to1
+            ? `Status Risiko ${monthLabel} · Aman (Profit 1:1 Tercapai)`
+            : `Status Risiko ${monthLabel} · Aman`;
     }
   })();
 
@@ -83,19 +93,27 @@ export function RiskBanner({
       case 'LOSS_60_RED':
         return `BAHAYA! Loss Sudah Menggerus ${risk.pctUsed.toFixed(1)}% dari Batas Maksimal`;
       case 'PROFIT_1TO1_RED':
-        return `STOP TRADING! Profit 1:1 Sudah Terkena ${risk.lossesAfterProfit1to1}x Loss`;
+        return `STOP TRADING! Profit Turun di Bawah 1:1 & ${risk.lossesBelowProfit1to1}x Loss`;
+      case 'WEEKLY_LOSS_4_RED':
+        return `STOP TRADING! Sudah Loss ${risk.weeklyLossCount}x Minggu Ini`;
       case 'LOSS_40_YELLOW':
         return `Hati-hati! Loss Sudah Menggerus ${risk.pctUsed.toFixed(1)}% dari Batas Maksimal`;
       case 'PROFIT_1TO1_CAUTION':
-        return 'Hati-hati! Anda Sudah Profit 1:1 & Terkena 1x Loss';
+        return 'Hati-hati! Profit Turun di Bawah 1:1 (1x Loss)';
+      case 'PROFIT_1TO1_RETURNED_YELLOW':
+        return 'Hati-hati! Profit > 1:1 Kembali Menyentuh 1:1';
+      case 'WEEKLY_LOSS_3_YELLOW':
+        return `Hati-hati! Sudah Loss ${risk.weeklyLossCount}x Minggu Ini`;
       case 'CUSTOM_THRESHOLD_YELLOW':
         return `Hati-hati! Kerugian ${monthLabel} Mencapai ${risk.pctUsed.toFixed(1)}%`;
       default:
-        return risk.hasReachedProfit1to1
-          ? `Profit 1:1 Tercapai — Pertahankan Disiplin ${monthLabel}`
-          : risk.netPnL > 0
-            ? `Performa Positif — Net Profit ${monthLabel} ${formatIDR(risk.netPnL, true)}`
-            : `Kerugian ${monthLabel} Masih Dalam Batas Aman`;
+        return risk.isAboveProfit1to1Now
+          ? `Profit Di Atas 1:1 — Pertahankan Disiplin ${monthLabel}`
+          : risk.hasReachedProfit1to1
+            ? `Profit 1:1 Tercapai — Pertahankan Disiplin ${monthLabel}`
+            : risk.netPnL > 0
+              ? `Performa Positif — Net Profit ${monthLabel} ${formatIDR(risk.netPnL, true)}`
+              : `Kerugian ${monthLabel} Masih Dalam Batas Aman`;
     }
   })();
 
@@ -106,17 +124,25 @@ export function RiskBanner({
       case 'LOSS_60_RED':
         return `Loss ${monthLabel} telah menggerus ${formatIDR(risk.usedLoss)} dari batas maksimal ${formatIDR(risk.limit)} (${risk.pctUsed.toFixed(1)}%, melewati ambang merah ${LOSS_RED_THRESHOLD_PCT}%). Sisa toleransi hanya ${formatIDR(risk.remaining)}. Segera hentikan trading atau turunkan risiko drastis!`;
       case 'PROFIT_1TO1_RED':
-        return `Anda telah mencapai target profit 1:1 (${formatIDR(risk.profit1to1Target)}) pada ${risk.profit1to1ReachedDate ? formatDateID(risk.profit1to1ReachedDate) : monthLabel}, namun mengalami ${risk.lossesAfterProfit1to1}x loss setelahnya. Segera amankan sisa profit dan berhenti trading sementara!`;
+        return `Anda sempat mencapai target profit 1:1 (${formatIDR(risk.profit1to1Target)}) pada ${risk.profit1to1ReachedDate ? formatDateID(risk.profit1to1ReachedDate) : monthLabel}, lalu turun di bawah 1:1 dan terkena ${risk.lossesBelowProfit1to1}x loss. Segera amankan sisa profit dan berhenti trading sementara!`;
+      case 'WEEKLY_LOSS_4_RED':
+        return `Tercatat ${risk.weeklyLossCount}x transaksi loss pada minggu ${formatDateID(risk.weeklyStartDate)} – ${formatDateID(risk.weeklyEndDate)} (ambang merah ${WEEKLY_LOSS_RED_COUNT}x). Segera berhenti trading minggu ini untuk evaluasi dan menjaga modal!`;
       case 'LOSS_40_YELLOW':
         return `Loss ${monthLabel} telah menggerus ${formatIDR(risk.usedLoss)} dari batas maksimal ${formatIDR(risk.limit)} (${risk.pctUsed.toFixed(1)}%, melewati ambang kuning ${LOSS_YELLOW_THRESHOLD_PCT}%). Sisa toleransi ${formatIDR(risk.remaining)}. Di 60% (${formatIDR(risk.limit * 0.6)}) peringatan merah otomatis aktif.`;
       case 'PROFIT_1TO1_CAUTION':
-        return `Target profit 1:1 (${formatIDR(risk.profit1to1Target)}) sudah tercapai, lalu terjadi 1x loss. Tradinglah lebih selektif dan tenang — 1x loss lagi akan memicu peringatan merah otomatis.`;
+        return `Setelah mencapai profit 1:1 (${formatIDR(risk.profit1to1Target)}), net profit turun di bawah 1:1 akibat 1x loss. Tradinglah lebih selektif dan tenang — 1x loss lagi di bawah 1:1 memicu peringatan merah otomatis.`;
+      case 'PROFIT_1TO1_RETURNED_YELLOW':
+        return `Net profit Anda sempat melampaui 1:1 (puncak ${formatIDR(risk.peakNetPnL, true)}) lalu kembali lagi ke level 1:1 (${formatIDR(risk.profit1to1Target)}). Evaluasi dan amankan profit Anda agar tidak tergerus lebih dalam!`;
+      case 'WEEKLY_LOSS_3_YELLOW':
+        return `Tercatat ${risk.weeklyLossCount}x transaksi loss pada minggu ${formatDateID(risk.weeklyStartDate)} – ${formatDateID(risk.weeklyEndDate)}. Hati-hati, 1x loss lagi minggu ini akan memicu peringatan merah otomatis (${WEEKLY_LOSS_RED_COUNT}x).`;
       case 'CUSTOM_THRESHOLD_YELLOW':
         return `Anda sudah menggunakan ${risk.pctUsed.toFixed(1)}% dari batas loss ${monthLabel} (${formatIDR(risk.usedLoss)} dari ${formatIDR(risk.limit)}). Sisa toleransi ${formatIDR(risk.remaining)}.`;
       default:
-        return risk.hasReachedProfit1to1
-          ? `Target profit 1:1 (${formatIDR(risk.profit1to1Target)}) sudah diamankan dengan 0x loss setelahnya. Jika terjadi 1x loss muncul peringatan kuning, 2x loss muncul peringatan merah.`
-          : `Anda masih memiliki sisa toleransi loss sebesar ${formatIDR(risk.remaining)} untuk bulan ${monthLabel}. Target Profit 1:1 berada di +${formatIDR(risk.profit1to1Target)}.`;
+        return risk.isAboveProfit1to1Now
+          ? `Net profit saat ini (${formatIDR(risk.netPnL, true)}) masih berada di atas target 1:1 (${formatIDR(risk.profit1to1Target)}). Peringatan kuning otomatis muncul jika kembali ke 1:1.`
+          : risk.hasReachedProfit1to1
+            ? `Target profit 1:1 (${formatIDR(risk.profit1to1Target)}) sudah tercapai. Jika turun di bawah 1:1: 1x loss Kuning, 2x loss Merah.`
+            : `Anda masih memiliki sisa toleransi loss sebesar ${formatIDR(risk.remaining)} untuk bulan ${monthLabel}. Target Profit 1:1 berada di +${formatIDR(risk.profit1to1Target)}.`;
     }
   })();
 
@@ -126,12 +152,28 @@ export function RiskBanner({
       risk.primaryReason !== 'PROFIT_1TO1_RED' &&
       risk.triggerReasons.includes('PROFIT_1TO1_RED')
     ) {
-      notes.push(`Profit 1:1 sudah terkena ${risk.lossesAfterProfit1to1}x loss (Merah)`);
+      notes.push(`Profit turun di bawah 1:1 & ${risk.lossesBelowProfit1to1}x loss (Merah)`);
     } else if (
       risk.primaryReason !== 'PROFIT_1TO1_CAUTION' &&
       risk.triggerReasons.includes('PROFIT_1TO1_CAUTION')
     ) {
-      notes.push('Profit 1:1 sudah terkena 1x loss (Kuning)');
+      notes.push('Profit turun di bawah 1:1 & 1x loss (Kuning)');
+    } else if (
+      risk.primaryReason !== 'PROFIT_1TO1_RETURNED_YELLOW' &&
+      risk.triggerReasons.includes('PROFIT_1TO1_RETURNED_YELLOW')
+    ) {
+      notes.push('Profit > 1:1 kembali ke level 1:1 (Kuning)');
+    }
+    if (
+      risk.primaryReason !== 'WEEKLY_LOSS_4_RED' &&
+      risk.triggerReasons.includes('WEEKLY_LOSS_4_RED')
+    ) {
+      notes.push(`Loss mingguan ${risk.weeklyLossCount}x (Merah ≥ ${WEEKLY_LOSS_RED_COUNT}x)`);
+    } else if (
+      risk.primaryReason !== 'WEEKLY_LOSS_3_YELLOW' &&
+      risk.triggerReasons.includes('WEEKLY_LOSS_3_YELLOW')
+    ) {
+      notes.push(`Loss mingguan ${risk.weeklyLossCount}x (Kuning ≥ ${WEEKLY_LOSS_YELLOW_COUNT}x)`);
     }
     if (
       risk.primaryReason !== 'LOSS_60_RED' &&
@@ -319,17 +361,27 @@ export function RiskBanner({
         >
           <span>
             Proteksi Profit 1:1 (+{formatIDR(risk.profit1to1Target)}):{' '}
-            {risk.hasReachedProfit1to1 ? (
+            {risk.isAboveProfit1to1Now ? (
+              <strong className="text-emerald-300">
+                Di atas 1:1 (puncak: {formatIDR(risk.peakNetPnL, true)})
+              </strong>
+            ) : risk.hasReturnedToProfit1to1 && risk.lossesBelowProfit1to1 === 0 ? (
+              <strong className="text-yellow-300">
+                Kembali ke 1:1 (puncak: {formatIDR(risk.peakNetPnL, true)})
+              </strong>
+            ) : risk.hasReachedProfit1to1 ? (
               <strong
                 className={
-                  risk.lossesAfterProfit1to1 >= 2
+                  risk.netPnL < risk.limit && risk.lossesBelowProfit1to1 >= 2
                     ? 'text-red-300'
-                    : risk.lossesAfterProfit1to1 === 1
+                    : risk.netPnL < risk.limit && risk.lossesBelowProfit1to1 === 1
                       ? 'text-yellow-300'
                       : 'text-emerald-300'
                 }
               >
-                Tercapai · {risk.lossesAfterProfit1to1}x loss setelahnya
+                {risk.netPnL < risk.limit
+                  ? `Turun di bawah 1:1 · ${risk.lossesBelowProfit1to1}x loss`
+                  : 'Tercapai tepat 1:1'}
               </strong>
             ) : (
               <span className="text-slate-300">
@@ -337,8 +389,23 @@ export function RiskBanner({
               </span>
             )}
           </span>
-          <span className="text-slate-400">
-            Aturan 1:1: 1x loss Kuning · 2x loss Merah
+          <span
+            data-testid="risk-weekly-loss-status"
+            className="font-mono-num text-slate-300"
+          >
+            Loss Minggu Ini:{' '}
+            <strong
+              className={
+                risk.weeklyLossCount >= WEEKLY_LOSS_RED_COUNT
+                  ? 'text-red-300'
+                  : risk.weeklyLossCount >= WEEKLY_LOSS_YELLOW_COUNT
+                    ? 'text-yellow-300'
+                    : 'text-emerald-300'
+              }
+            >
+              {risk.weeklyLossCount}x
+            </strong>{' '}
+            (Kuning {WEEKLY_LOSS_YELLOW_COUNT}x · Merah {WEEKLY_LOSS_RED_COUNT}x)
           </span>
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { ShieldAlert, X } from 'lucide-react';
 import type { MonthlyRiskEvaluation } from '../types/trading';
-import { formatIDR, formatMonthID } from '../utils/tradingLogic';
+import { formatDateID, formatIDR, formatMonthID } from '../utils/tradingLogic';
 
 interface StopAlertModalProps {
   open: boolean;
@@ -12,26 +12,37 @@ export function StopAlertModal({ open, risk, onClose }: StopAlertModalProps) {
   if (!open) return null;
 
   const isProfit1to1Red = risk.primaryReason === 'PROFIT_1TO1_RED';
+  const isWeeklyLossRed = risk.primaryReason === 'WEEKLY_LOSS_4_RED';
   const isLoss60Red = risk.primaryReason === 'LOSS_60_RED';
 
   const modalTitle = isProfit1to1Red
     ? 'PERINGATAN MERAH: AMANKAN PROFIT 1:1!'
-    : isLoss60Red
-      ? 'PERINGATAN MERAH: LOSS MENCAPAI 60%!'
-      : 'PERINGATAN KERAS: STOP TRADING!';
+    : isWeeklyLossRed
+      ? 'PERINGATAN MERAH: LOSS MINGGUAN MAKSIMAL!'
+      : isLoss60Red
+        ? 'PERINGATAN MERAH: LOSS MENCAPAI 60%!'
+        : 'PERINGATAN KERAS: STOP TRADING!';
 
   const modalSubtitle = isProfit1to1Red
-    ? `Sudah Profit 1:1, Lalu Terkena ${risk.lossesAfterProfit1to1}x Loss!`
-    : isLoss60Red
-      ? `Loss Sudah Menggerus ${risk.pctUsed.toFixed(1)}% dari Batas Maksimal Bulanan!`
-      : 'Batas Loss Maksimal Bulan Ini Telah Tercapai / Terlampaui!';
+    ? `Profit Turun di Bawah 1:1 & Terkena ${risk.lossesBelowProfit1to1}x Loss!`
+    : isWeeklyLossRed
+      ? `Sudah Terjadi ${risk.weeklyLossCount}x Loss pada Minggu Ini!`
+      : isLoss60Red
+        ? `Loss Sudah Menggerus ${risk.pctUsed.toFixed(1)}% dari Batas Maksimal Bulanan!`
+        : 'Batas Loss Maksimal Bulan Ini Telah Tercapai / Terlampaui!';
 
   const modalBody = isProfit1to1Red ? (
     <>
-      Anda telah mencapai target profit 1:1 sebesar{' '}
+      Anda sempat mencapai target profit 1:1 sebesar{' '}
       <span className="font-mono-num font-bold text-emerald-300">{formatIDR(risk.profit1to1Target)}</span> pada{' '}
-      <span className="font-semibold">{formatMonthID(risk.monthStr)}</span>, namun sudah mengalami{' '}
-      <span className="font-mono-num font-bold text-red-300">{risk.lossesAfterProfit1to1}x loss</span> setelahnya. Segera berhenti trading sementara untuk mengamankan profit yang sudah didapat!
+      <span className="font-semibold">{formatMonthID(risk.monthStr)}</span>, namun turun di bawah 1:1 dan sudah mengalami{' '}
+      <span className="font-mono-num font-bold text-red-300">{risk.lossesBelowProfit1to1}x loss</span>. Segera berhenti trading sementara untuk mengamankan profit yang sudah didapat!
+    </>
+  ) : isWeeklyLossRed ? (
+    <>
+      Tercatat <span className="font-mono-num font-bold text-red-300">{risk.weeklyLossCount}x transaksi loss</span> pada minggu{' '}
+      <span className="font-semibold">{formatDateID(risk.weeklyStartDate)} – {formatDateID(risk.weeklyEndDate)}</span>.
+      Sesuai aturan disiplin mingguan (kuning 3x, merah 4x), segera hentikan trading minggu ini untuk evaluasi!
     </>
   ) : isLoss60Red ? (
     <>
@@ -100,9 +111,24 @@ export function StopAlertModal({ open, risk, onClose }: StopAlertModalProps) {
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-400">Loss Setelah Profit 1:1</div>
+                  <div className="text-xs text-slate-400">Loss di Bawah 1:1</div>
                   <div className="font-mono-num text-lg font-bold text-red-400">
-                    {risk.lossesAfterProfit1to1}x Loss
+                    {risk.lossesBelowProfit1to1}x Loss
+                  </div>
+                </div>
+              </>
+            ) : isWeeklyLossRed ? (
+              <>
+                <div>
+                  <div className="text-xs text-slate-400">Jumlah Loss Minggu Ini</div>
+                  <div className="font-mono-num text-lg font-bold text-red-400">
+                    {risk.weeklyLossCount}x Loss
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Batas Merah Mingguan</div>
+                  <div className="font-mono-num text-lg font-bold text-amber-400">
+                    4x Loss / Minggu
                   </div>
                 </div>
               </>

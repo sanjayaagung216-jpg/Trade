@@ -38,6 +38,8 @@ export const DEFAULT_SETTINGS: RiskSettings = {
 
 export const LOSS_YELLOW_THRESHOLD_PCT = 40;
 export const LOSS_RED_THRESHOLD_PCT = 60;
+export const WEEKLY_LOSS_YELLOW_COUNT = 3;
+export const WEEKLY_LOSS_RED_COUNT = 4;
 
 export const VALID_TRADE_SETUPS = ['Breakout', 'Supply & Demand'] as const;
 
@@ -142,6 +144,7 @@ export function evaluateMonthlyRisk(
   trades: TradeEntry[],
   settings: RiskSettings,
   monthStr: string,
+  referenceDateStr?: string,
 ): MonthlyRiskEvaluation {
   const monthTrades = sortTradesChronological(
     trades.filter((t) => t.date.startsWith(monthStr)),
@@ -156,8 +159,9 @@ export function evaluateMonthlyRisk(
   let runningNet = 0;
   let peakNetPnL = 0;
   let hasReachedProfit1to1 = false;
+  let hasExceededProfit1to1 = false;
   let profit1to1ReachedDate: string | null = null;
-  let lossesAfterProfit1to1 = 0;
+  let lossesBelowProfit1to1 = 0;
 
   for (const t of monthTrades) {
     const val = Number(t.pnl) || 0;
@@ -171,11 +175,39 @@ export function evaluateMonthlyRisk(
       if (runningNet >= limit) {
         hasReachedProfit1to1 = true;
         profit1to1ReachedDate = t.date;
+        if (runningNet > limit) {
+          hasExceededProfit1to1 = true;
+        }
       }
-    } else if (val < 0) {
-      lossesAfterProfit1to1 += 1;
+    } else {
+      if (runningNet > limit) {
+        hasExceededProfit1to1 = true;
+      }
+      if (val < 0 && runningNet < limit) {
+        lossesBelowProfit1to1 += 1;
+      }
     }
   }
+
+  const isAboveProfit1to1Now = hasExceededProfit1to1 && netPnL > limit;
+  const hasReturnedToProfit1to1 = hasExceededProfit1to1 && netPnL <= limit;
+
+  // Determine the week to evaluate (Monday–Sunday across all trades)
+  const todayStr = toLocalDateStr(new Date());
+  const defaultRefDate =
+    referenceDateStr ||
+    (monthStr === todayStr.slice(0, 7)
+      ? todayStr
+      : monthTrades.length > 0
+        ? monthTrades[monthTrades.length - 1].date
+        : `${monthStr}-01`);
+  const weekBounds = getWeekBounds(defaultRefDate);
+  const weeklyLossCount = trades.filter(
+    (t) =>
+      t.date >= weekBounds.start &&
+      t.date <= weekBounds.end &&
+      (Number(t.pnl) || 0) < 0,
+  ).length;
 
   const usedLoss =
     settings.lossCalcMode === 'gross'
@@ -198,22 +230,36 @@ export function evaluateMonthlyRisk(
     triggerReasons.push('CUSTOM_THRESHOLD_YELLOW');
   }
 
-  if (hasReachedProfit1to1) {
-    if (lossesAfterProfit1to1 >= 2) {
+  // Profit 1:1 protection:
+  // If strictly above 1:1 and still > 1:1 right now, leave it alone (other automatic limits apply).
+  if (hasReachedProfit1to1 && !isAboveProfit1to1Now) {
+    if (netPnL < limit && lossesBelowProfit1to1 >= 2) {
       triggerReasons.push('PROFIT_1TO1_RED');
-    } else if (lossesAfterProfit1to1 === 1) {
+    } else if (netPnL < limit && lossesBelowProfit1to1 === 1) {
       triggerReasons.push('PROFIT_1TO1_CAUTION');
+    } else if (hasReturnedToProfit1to1) {
+      triggerReasons.push('PROFIT_1TO1_RETURNED_YELLOW');
     }
+  }
+
+  // Weekly loss count rule (Mon–Sun): 3x loss -> yellow, 4x+ loss -> red
+  if (weeklyLossCount >= WEEKLY_LOSS_RED_COUNT) {
+    triggerReasons.push('WEEKLY_LOSS_4_RED');
+  } else if (weeklyLossCount >= WEEKLY_LOSS_YELLOW_COUNT) {
+    triggerReasons.push('WEEKLY_LOSS_3_YELLOW');
   }
 
   const redPriority: RiskTriggerReason[] = [
     'LOSS_EXCEEDED_100',
     'LOSS_60_RED',
     'PROFIT_1TO1_RED',
+    'WEEKLY_LOSS_4_RED',
   ];
   const yellowPriority: RiskTriggerReason[] = [
     'LOSS_40_YELLOW',
     'PROFIT_1TO1_CAUTION',
+    'PROFIT_1TO1_RETURNED_YELLOW',
+    'WEEKLY_LOSS_3_YELLOW',
     'CUSTOM_THRESHOLD_YELLOW',
   ];
 
@@ -253,10 +299,17 @@ export function evaluateMonthlyRisk(
     primaryReason,
     triggerReasons,
     hasReachedProfit1to1,
+    hasExceededProfit1to1,
+    hasReturnedToProfit1to1,
+    isAboveProfit1to1Now,
     profit1to1Target: limit,
     profit1to1ReachedDate,
     peakNetPnL,
-    lossesAfterProfit1to1,
+    lossesAfterProfit1to1: lossesBelowProfit1to1,
+    lossesBelowProfit1to1,
+    weeklyLossCount,
+    weeklyStartDate: weekBounds.start,
+    weeklyEndDate: weekBounds.end,
   };
 }
 

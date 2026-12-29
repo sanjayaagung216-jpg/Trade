@@ -8,8 +8,11 @@ export type RiskAlertLevel = 'NONE' | 'YELLOW' | 'RED';
 export type RiskTriggerReason =
   | 'SAFE'
   | 'CUSTOM_THRESHOLD_YELLOW'
+  | 'WEEKLY_LOSS_3_YELLOW'
+  | 'PROFIT_1TO1_RETURNED_YELLOW'
   | 'PROFIT_1TO1_CAUTION'
   | 'LOSS_40_YELLOW'
+  | 'WEEKLY_LOSS_4_RED'
   | 'PROFIT_1TO1_RED'
   | 'LOSS_60_RED'
   | 'LOSS_EXCEEDED_100';
@@ -60,10 +63,17 @@ export interface MonthlyRiskEvaluation {
   primaryReason: RiskTriggerReason;
   triggerReasons: RiskTriggerReason[];
   hasReachedProfit1to1: boolean;
+  hasExceededProfit1to1: boolean;
+  hasReturnedToProfit1to1: boolean;
+  isAboveProfit1to1Now: boolean;
   profit1to1Target: number;
   profit1to1ReachedDate: string | null;
   peakNetPnL: number;
   lossesAfterProfit1to1: number;
+  lossesBelowProfit1to1: number;
+  weeklyLossCount: number;
+  weeklyStartDate: string;
+  weeklyEndDate: string;
 }
 
 export interface PeriodRange {

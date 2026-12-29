@@ -154,13 +154,16 @@ export function SettingsModal({
               </div>
               <ul className="space-y-1 text-slate-300">
                 <li>
-                  Loss menggerus <span className="font-mono-num font-bold text-yellow-300">40%</span> ({formatIDR((Number(limit) || 0) * 0.4)}) → <span className="font-semibold text-yellow-300">Peringatan Kuning</span>
+                  Loss menggerus <span className="font-mono-num font-bold text-yellow-300">40%</span> ({formatIDR((Number(limit) || 0) * 0.4)}) → <span className="font-semibold text-yellow-300">Kuning</span> · <span className="font-mono-num font-bold text-red-400">60%</span> ({formatIDR((Number(limit) || 0) * 0.6)}) → <span className="font-semibold text-red-400">Merah</span>
                 </li>
                 <li>
-                  Loss menggerus <span className="font-mono-num font-bold text-red-400">60%</span> ({formatIDR((Number(limit) || 0) * 0.6)}) → <span className="font-semibold text-red-400">Peringatan Merah</span>
+                  Profit <span className="font-mono-num font-bold text-emerald-300">&gt; 1:1</span> (+{formatIDR(Number(limit) || 0)}) lalu kembali ke 1:1 → <span className="font-semibold text-yellow-300">Peringatan Kuning</span> (tetap di atas 1:1 dibiarkan aman)
                 </li>
                 <li>
-                  Sudah profit <span className="font-mono-num font-bold text-emerald-300">1:1</span> (+{formatIDR(Number(limit) || 0)}): loss 1x → <span className="font-semibold text-yellow-300">Kuning</span> · loss 2x → <span className="font-semibold text-red-400">Merah</span>
+                  Profit <span className="font-mono-num font-bold text-emerald-300">= 1:1</span> lalu turun di bawah 1:1: 1x loss → <span className="font-semibold text-yellow-300">Kuning</span> · 2x loss → <span className="font-semibold text-red-400">Merah</span>
+                </li>
+                <li>
+                  Loss mingguan (Sen–Min): <span className="font-mono-num font-bold text-yellow-300">3x</span> → <span className="font-semibold text-yellow-300">Kuning</span> · <span className="font-mono-num font-bold text-red-400">4x</span> → <span className="font-semibold text-red-400">Merah</span>
                 </li>
               </ul>
             </div>

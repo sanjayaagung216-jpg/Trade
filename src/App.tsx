@@ -232,10 +232,14 @@ export default function App() {
     } else if (nextRisk.alertLevel === 'YELLOW') {
       const message =
         nextRisk.primaryReason === 'PROFIT_1TO1_CAUTION'
-          ? 'Peringatan Kuning: Anda sudah profit 1:1 dan baru terkena 1x loss. Hati-hati, 1x loss lagi memicu peringatan merah!'
-          : nextRisk.primaryReason === 'LOSS_40_YELLOW'
-            ? `Peringatan Kuning: Loss sudah menggerus ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal bulanan (ambang 40%).`
-            : `Peringatan Kuning: Kerugian bulan ini sudah ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal!`;
+          ? 'Peringatan Kuning: Profit turun di bawah 1:1 akibat 1x loss. Hati-hati, 1x loss lagi memicu peringatan merah!'
+          : nextRisk.primaryReason === 'PROFIT_1TO1_RETURNED_YELLOW'
+            ? 'Peringatan Kuning: Profit Anda sempat > 1:1 lalu kembali menyentuh level 1:1. Amankan profit!'
+            : nextRisk.primaryReason === 'WEEKLY_LOSS_3_YELLOW'
+              ? `Peringatan Kuning: Tercatat ${nextRisk.weeklyLossCount}x loss minggu ini. 1x loss lagi memicu peringatan merah!`
+              : nextRisk.primaryReason === 'LOSS_40_YELLOW'
+                ? `Peringatan Kuning: Loss sudah menggerus ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal bulanan (ambang 40%).`
+                : `Peringatan Kuning: Kerugian bulan ini sudah ${nextRisk.pctUsed.toFixed(1)}% dari batas maksimal!`;
       addToast(message, 'warn');
     }
   };
@@ -1191,10 +1195,12 @@ export default function App() {
         isStopWarningActive={currentMonthRisk.alertLevel === 'RED'}
         riskWarningMessage={
           currentMonthRisk.primaryReason === 'PROFIT_1TO1_RED'
-            ? `Target profit 1:1 sudah tercapai namun terkena ${currentMonthRisk.lossesAfterProfit1to1}x loss setelahnya. Disarankan berhenti trading sementara untuk mengamankan profit.`
-            : currentMonthRisk.primaryReason === 'LOSS_60_RED'
-              ? `Loss bulan ini sudah menggerus ${currentMonthRisk.pctUsed.toFixed(1)}% dari batas maksimal (ambang merah 60%). Disarankan berhenti entry XAUUSD.`
-              : 'Loss bulan ini sudah mencapai atau melewati batas maksimal Anda. Disarankan berhenti entry XAUUSD di bulan ini.'
+            ? `Profit sempat mencapai 1:1 namun turun di bawah 1:1 dengan ${currentMonthRisk.lossesBelowProfit1to1}x loss. Disarankan berhenti trading sementara untuk mengamankan profit.`
+            : currentMonthRisk.primaryReason === 'WEEKLY_LOSS_4_RED'
+              ? `Tercatat ${currentMonthRisk.weeklyLossCount}x loss minggu ini (batas merah 4x). Disarankan berhenti trading minggu ini untuk evaluasi.`
+              : currentMonthRisk.primaryReason === 'LOSS_60_RED'
+                ? `Loss bulan ini sudah menggerus ${currentMonthRisk.pctUsed.toFixed(1)}% dari batas maksimal (ambang merah 60%). Disarankan berhenti entry XAUUSD.`
+                : 'Loss bulan ini sudah mencapai atau melewati batas maksimal Anda. Disarankan berhenti entry XAUUSD di bulan ini.'
         }
         onClose={() => {
           setTradeModalOpen(false);

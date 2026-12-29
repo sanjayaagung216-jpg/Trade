@@ -81,14 +81,20 @@ export function exportTradingRecapPDF({
       : risk.primaryReason === 'LOSS_60_RED'
         ? 'PERINGATAN MERAH (LOSS >= 60% BATAS)'
         : risk.primaryReason === 'PROFIT_1TO1_RED'
-          ? 'PERINGATAN MERAH (PROFIT 1:1 · 2x LOSS)'
-          : risk.primaryReason === 'LOSS_40_YELLOW'
-            ? 'PERINGATAN KUNING (LOSS >= 40% BATAS)'
-            : risk.primaryReason === 'PROFIT_1TO1_CAUTION'
-              ? 'PERINGATAN KUNING (PROFIT 1:1 · 1x LOSS)'
-              : isRiskYellow
-                ? 'PERINGATAN KUNING (MENDEKATI BATAS)'
-                : 'AMAN';
+          ? 'PERINGATAN MERAH (TURUN < 1:1 · 2x LOSS)'
+          : risk.primaryReason === 'WEEKLY_LOSS_4_RED'
+            ? `PERINGATAN MERAH (LOSS MINGGUAN ${risk.weeklyLossCount}x)`
+            : risk.primaryReason === 'LOSS_40_YELLOW'
+              ? 'PERINGATAN KUNING (LOSS >= 40% BATAS)'
+              : risk.primaryReason === 'PROFIT_1TO1_CAUTION'
+                ? 'PERINGATAN KUNING (TURUN < 1:1 · 1x LOSS)'
+                : risk.primaryReason === 'PROFIT_1TO1_RETURNED_YELLOW'
+                  ? 'PERINGATAN KUNING (PROFIT > 1:1 KEMBALI KE 1:1)'
+                  : risk.primaryReason === 'WEEKLY_LOSS_3_YELLOW'
+                    ? `PERINGATAN KUNING (LOSS MINGGUAN ${risk.weeklyLossCount}x)`
+                    : isRiskYellow
+                      ? 'PERINGATAN KUNING (MENDEKATI BATAS)'
+                      : 'AMAN';
 
   doc.setFillColor(...riskBg);
   doc.setDrawColor(...riskBorder);
@@ -103,11 +109,19 @@ export function exportTradingRecapPDF({
     y + 6,
   );
 
+  const profit1to1Summary = risk.isAboveProfit1to1Now
+    ? 'Di atas 1:1'
+    : risk.hasReturnedToProfit1to1 && risk.lossesBelowProfit1to1 === 0
+      ? 'Kembali ke 1:1'
+      : risk.hasReachedProfit1to1
+        ? `${risk.netPnL < risk.limit ? `Turun < 1:1 (${risk.lossesBelowProfit1to1}x loss)` : 'Tepat 1:1'}`
+        : 'Belum';
+
   doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.text(
-    `Loss Terpakai: ${formatIDR(risk.usedLoss)} dari Batas ${formatIDR(risk.limit)} (${risk.pctUsed.toFixed(1)}%) | Sisa: ${formatIDR(risk.remaining)} | Profit 1:1: ${risk.hasReachedProfit1to1 ? `Tercapai (${risk.lossesAfterProfit1to1}x loss stlhnya)` : 'Belum'}`,
+    `Loss: ${formatIDR(risk.usedLoss)}/${formatIDR(risk.limit)} (${risk.pctUsed.toFixed(1)}%) | Profit 1:1: ${profit1to1Summary} | Loss Minggu Ini: ${risk.weeklyLossCount}x`,
     margin + 4,
     y + 12,
   );
